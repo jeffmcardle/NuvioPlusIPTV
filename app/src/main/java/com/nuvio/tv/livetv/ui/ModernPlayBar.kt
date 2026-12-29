@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -159,6 +160,162 @@ internal fun ModernPlayBar(
     }
     val posterRise = (posterH - lineBottom).coerceAtLeast(0.dp)
 
+    // ---- the status pills: live, scores, picture, sound, catch-up
+    @Composable
+    fun Tags() {
+        if (showTags) {
+            Spacer(Modifier.width(10.dp))
+            when (mode) {
+                PanelMode.LIVE -> if (!browsing) LiveTag("● " + stringResource(R.string.home_hero_live), LIVE_RED, Color.White)
+                PanelMode.CATCHUP -> LiveTag(
+                    stringResource(if (playingRecording) R.string.mpb_recording else R.string.iptv_guide_catch_up).uppercase(),
+                    colors.Secondary, colors.OnSecondary,
+                )
+                PanelMode.SHIFT -> Unit // the line says how far behind live
+            }
+            if (mode == PanelMode.LIVE) com.nuvio.tv.livetv.sports.SportsScoreTag(channel.key)
+            if (marks.isNew && mode == PanelMode.LIVE) { Spacer(Modifier.width(6.dp)); ModernChip(stringResource(R.string.iptv_panel_new)) }
+            resolution?.let { Spacer(Modifier.width(6.dp)); ModernChip(qualityTag(it)) }
+            audioBadge?.let { Spacer(Modifier.width(6.dp)); ModernChip(it) }
+            if (catchupAvailable && mode == PanelMode.LIVE) { Spacer(Modifier.width(6.dp)); ModernChip(stringResource(R.string.iptv_guide_catch_up).uppercase()) }
+        }
+    }
+    // ---- the buttons (OK, Left / Right, or paused). Every button fits on the bar: when the row is
+    // wider than the bar, the buttons that aren't highlighted show just their icon (the highlighted one
+    // keeps its name), and if that is still too wide the row is drawn a little smaller.
+    @Composable
+    fun Buttons(floating: Boolean) {
+        val buttons = controls.filter { it != PanelControl.TIMELINE }
+        FitButtonsRow { compact ->
+            buttons.forEach { c ->
+                val f = focused == c && !inRow
+                val io = compact && !f
+                when (c) {
+                    PanelControl.LIVE -> ModernPill(null, stringResource(R.string.mpb_go_live), f, dot = true, floating = floating)
+                    PanelControl.PLAY -> ModernPill(
+                        if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        stringResource(if (paused) R.string.mpb_play else R.string.mpb_pause), f, iconOnly = true, floating = floating
+                    )
+                    PanelControl.CHANNELS -> ModernPill(Icons.Default.Tv, stringResource(R.string.mpb_channels), f, iconOnly = io, floating = floating)
+                    PanelControl.GUIDE -> ModernPill(Icons.Default.Layers, stringResource(R.string.mpb_tv_guide), f, iconOnly = io, floating = floating)
+                    PanelControl.GAME -> ModernPill(Icons.Default.Leaderboard, stringResource(R.string.mpb_game), f, iconOnly = io, floating = floating)
+                    PanelControl.BACKUPS -> Box(Modifier.onGloballyPositioned { onBackupsBounds(it.boundsInWindow()) }) {
+                        ModernPill(Icons.Default.FilterNone, stringResource(R.string.mpb_backups), f, iconOnly = io, floating = floating)
+                    }
+                    PanelControl.FAVORITE -> ModernPill(if (favoriteOn) Icons.Default.Star else Icons.Default.StarBorder, stringResource(R.string.mpb_favorite), f, on = favoriteOn, iconOnly = io, floating = floating)
+                    PanelControl.AUDIO -> ModernPill(Icons.Default.Headphones, audioLabel.takeIf { it.isNotBlank() }?.take(14) ?: stringResource(R.string.mpb_audio), f, iconOnly = io, floating = floating)
+                    PanelControl.RECORD -> ModernPill(
+                        Icons.Default.FiberManualRecord,
+                        stringResource(if (recordingOn) R.string.mpb_recording else R.string.mpb_record), f,
+                        tint = if (recordingOn) LIVE_RED else null, iconOnly = io, floating = floating,
+                    )
+                    PanelControl.QUALITY -> ModernPill(Icons.Default.HighQuality, stringResource(R.string.mpb_quality), f, iconOnly = io, floating = floating)
+                    PanelControl.SPORTS -> ModernPill(Icons.Default.GridView, stringResource(R.string.mpb_multiview), f, iconOnly = io, floating = floating)
+                    PanelControl.PIN -> ModernPill(if (pinOn) Icons.Default.PushPin else Icons.Outlined.PushPin, stringResource(R.string.mpb_pin), f, on = pinOn, iconOnly = io, floating = floating)
+                    PanelControl.BELL -> ModernPill(if (bellOn) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone, stringResource(R.string.mpb_remind), f, on = bellOn, iconOnly = io, floating = floating)
+                    PanelControl.MORE -> ModernPill(Icons.Default.MoreHoriz, stringResource(R.string.mpb_more), f, iconOnly = true, floating = floating)
+                    else -> Unit
+                }
+            }
+        }
+    }
+    // ---- Quick Channels: hidden under the bar until Down, with a hint that they are there
+    @Composable
+    fun QuickChannels(backing: Modifier = Modifier, hintBacking: Modifier = Modifier) {
+        if (rowOpen && selectedTab != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp).then(backing)) {
+                ModernRowHeader(rowLists, selectedTab, rowPillsFocused)
+                Spacer(Modifier.height(8.dp))
+                if (games != null && selectedTab.kind == PanelRowTab.Kind.GAMES) ModernGamesRow(games, recentFocus, hideScores, use24h)
+                else ModernRecentRow(recent.orEmpty(), recentFocus, recentClear, playingKey, showNumber)
+            }
+        } else if (withRow) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(hintBacking, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = colors.TextTertiary, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    LiveText(stringResource(R.string.mpb_down_for_quick_channels), size = 10.sp, color = colors.TextTertiary)
+                }
+            }
+        }
+    }
+
+    // Panel style: an info card and an Up next card over the picture, the buttons floating under them.
+    if (!fade) {
+        val cardShape = RoundedCornerShape(18.dp)
+        // Liquid glass: a near-solid base so tickers don't fight the text, a slanted sheen with a
+        // blue cast in the far corner, and an edge that catches the light at two opposite corners.
+        val card = Modifier.clip(cardShape)
+            .background(glass.copy(alpha = glass.alpha.coerceAtLeast(0.90f)))
+            .background(Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.20f),
+                0.35f to Color.White.copy(alpha = 0.06f),
+                0.65f to Color.White.copy(alpha = 0.02f),
+                1f to Color(0xFF0047AB).copy(alpha = 0.30f),
+            ))
+            .border(1.dp, Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.55f),
+                0.4f to Color.White.copy(alpha = 0.08f),
+                0.7f to Color.White.copy(alpha = 0.06f),
+                1f to Color.White.copy(alpha = 0.30f),
+            ), cardShape)
+        val blue = Color(0xFF5286E0)
+        Column(modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).fillMaxHeight().then(card).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (posterShown) {
+                        val shape = RoundedCornerShape(10.dp)
+                        Box(Modifier.size(82.dp, 123.dp).background(colors.BackgroundCard, shape).clip(shape), contentAlignment = Alignment.Center) {
+                            if (game != null) com.nuvio.tv.livetv.sports.SportsPosterCard(game, Modifier.fillMaxSize())
+                            else LivePosterImage(poster!!, Modifier.fillMaxSize()) {
+                                ChannelLogo(channel.logo, backup = channel.logoBackup, size = 34.dp)
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (showChannel) LiveText(
+                                (if (showNumber) "${channel.number}  " else "") + channel.name,
+                                size = 12.sp, weight = FontWeight.Bold, color = blue, maxLines = 1, modifier = Modifier.weight(1f)
+                            ) else Spacer(Modifier.weight(1f))
+                            Tags()
+                            if (showClock) {
+                                Spacer(Modifier.width(12.dp))
+                                LiveText(clock, size = 13.sp, weight = FontWeight.SemiBold, color = colors.TextSecondary)
+                            }
+                        }
+                        LiveText(marks.title, size = 22.sp, weight = FontWeight.Bold, color = colors.TextPrimary, maxLines = 1)
+                        if (meta.isNotBlank()) LiveText(meta, size = 11.sp, color = colors.TextSecondary, maxLines = 1)
+                        if (desc != null) ScrollingDescription(desc, size = 12.sp, color = colors.TextSecondary, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                        if (showProgress && timeline != null) {
+                            ModernSeekLine(
+                                timeline, grabbed = focused == PanelControl.TIMELINE && !inRow,
+                                canSeek = full && PanelControl.TIMELINE in controls, use24h = use24h, programAt = programAt,
+                                elapsedTime = playingRecording && timeline.liveMs == null,
+                                seekPreviewUntilMs = seekPreviewUntilMs,
+                            )
+                        } else if (timeline != null) {
+                            LiveText(timeline.leftLabel + " – " + timeline.rightLabel + "  ·  " + timeline.status, size = 12.sp, color = colors.TextSecondary)
+                        }
+                    }
+                }
+                if (showNext) Column(Modifier.width(210.dp).fillMaxHeight().then(card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LiveText(
+                        (stringResource(R.string.mpb_up_next) + (nextTime?.let { " · " + it.substringBefore(" –") } ?: "")).uppercase(),
+                        size = 10.sp, weight = FontWeight.Bold, color = blue, maxLines = 1
+                    )
+                    LiveText(nextTitle.orEmpty(), size = 16.sp, weight = FontWeight.Bold, color = colors.TextPrimary, maxLines = 3)
+                }
+            }
+            if (full) Buttons(floating = true)
+            QuickChannels(
+                backing = card.padding(12.dp),
+                hintBacking = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        return
+    }
+
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.fillMaxWidth()
@@ -206,22 +363,7 @@ internal fun ModernPlayBar(
                             )
                         )
                     }
-                    if (showTags) {
-                        Spacer(Modifier.width(10.dp))
-                        when (mode) {
-                            PanelMode.LIVE -> if (!browsing) LiveTag("● " + stringResource(R.string.home_hero_live), LIVE_RED, Color.White)
-                            PanelMode.CATCHUP -> LiveTag(
-                                stringResource(if (playingRecording) R.string.mpb_recording else R.string.iptv_guide_catch_up).uppercase(),
-                                colors.Secondary, colors.OnSecondary,
-                            )
-                            PanelMode.SHIFT -> Unit // the line says how far behind live
-                        }
-                        if (mode == PanelMode.LIVE) com.nuvio.tv.livetv.sports.SportsScoreTag(channel.key)
-                        if (marks.isNew && mode == PanelMode.LIVE) { Spacer(Modifier.width(6.dp)); ModernChip(stringResource(R.string.iptv_panel_new)) }
-                        resolution?.let { Spacer(Modifier.width(6.dp)); ModernChip(qualityTag(it)) }
-                        audioBadge?.let { Spacer(Modifier.width(6.dp)); ModernChip(it) }
-                        if (catchupAvailable && mode == PanelMode.LIVE) { Spacer(Modifier.width(6.dp)); ModernChip(stringResource(R.string.iptv_guide_catch_up).uppercase()) }
-                    }
+                    Tags()
                     if (showClock) {
                         Spacer(Modifier.width(12.dp))
                         LiveText(clock, size = 13.sp, weight = FontWeight.SemiBold, color = colors.TextSecondary)
@@ -255,58 +397,11 @@ internal fun ModernPlayBar(
                 // ---- the buttons (OK, Left / Right, or paused). Every button fits on the bar: when the row is
                 // wider than the bar, the buttons that aren't highlighted show just their icon (the highlighted one
                 // keeps its name), and if that is still too wide the row is drawn a little smaller.
-                if (full) {
-                    val buttons = controls.filter { it != PanelControl.TIMELINE }
-                    FitButtonsRow { compact ->
-                        buttons.forEach { c ->
-                            val f = focused == c && !inRow
-                            val io = compact && !f
-                            when (c) {
-                                PanelControl.LIVE -> ModernPill(null, stringResource(R.string.mpb_go_live), f, dot = true)
-                                PanelControl.PLAY -> ModernPill(
-                                    if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    stringResource(if (paused) R.string.mpb_play else R.string.mpb_pause), f, iconOnly = true
-                                )
-                                PanelControl.CHANNELS -> ModernPill(Icons.Default.Tv, stringResource(R.string.mpb_channels), f, iconOnly = io)
-                                PanelControl.GUIDE -> ModernPill(Icons.Default.Layers, stringResource(R.string.mpb_tv_guide), f, iconOnly = io)
-                                PanelControl.GAME -> ModernPill(Icons.Default.Leaderboard, stringResource(R.string.mpb_game), f, iconOnly = io)
-                                PanelControl.BACKUPS -> Box(Modifier.onGloballyPositioned { onBackupsBounds(it.boundsInWindow()) }) {
-                                    ModernPill(Icons.Default.FilterNone, stringResource(R.string.mpb_backups), f, iconOnly = io)
-                                }
-                                PanelControl.FAVORITE -> ModernPill(if (favoriteOn) Icons.Default.Star else Icons.Default.StarBorder, stringResource(R.string.mpb_favorite), f, on = favoriteOn, iconOnly = io)
-                                PanelControl.AUDIO -> ModernPill(Icons.Default.Headphones, audioLabel.takeIf { it.isNotBlank() }?.take(14) ?: stringResource(R.string.mpb_audio), f, iconOnly = io)
-                                PanelControl.RECORD -> ModernPill(
-                                    Icons.Default.FiberManualRecord,
-                                    stringResource(if (recordingOn) R.string.mpb_recording else R.string.mpb_record), f,
-                                    tint = if (recordingOn) LIVE_RED else null, iconOnly = io,
-                                )
-                                PanelControl.QUALITY -> ModernPill(Icons.Default.HighQuality, stringResource(R.string.mpb_quality), f, iconOnly = io)
-                                PanelControl.SPORTS -> ModernPill(Icons.Default.GridView, stringResource(R.string.mpb_multiview), f, iconOnly = io)
-                                PanelControl.PIN -> ModernPill(if (pinOn) Icons.Default.PushPin else Icons.Outlined.PushPin, stringResource(R.string.mpb_pin), f, on = pinOn, iconOnly = io)
-                                PanelControl.BELL -> ModernPill(if (bellOn) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone, stringResource(R.string.mpb_remind), f, on = bellOn, iconOnly = io)
-                                PanelControl.MORE -> ModernPill(Icons.Default.MoreHoriz, stringResource(R.string.mpb_more), f, iconOnly = true)
-                                else -> Unit
-                            }
-                        }
-                    }
-                }
+                if (full) Buttons(floating = false)
                 // ---- Quick Channels: hidden under the bar until Down. They are part of the bar itself: inside the
                 // same fade (fade style) or the same card, at the bar's width (card / panel style). The hint that they
                 // are there sits under the buttons, inside the fade, which reaches the bottom of the screen.
-                if (rowOpen && selectedTab != null) {
-                    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        ModernRowHeader(rowLists, selectedTab, rowPillsFocused)
-                        Spacer(Modifier.height(8.dp))
-                        if (games != null && selectedTab.kind == PanelRowTab.Kind.GAMES) ModernGamesRow(games, recentFocus, hideScores, use24h)
-                        else ModernRecentRow(recent.orEmpty(), recentFocus, recentClear, playingKey, showNumber)
-                    }
-                } else if (withRow) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = colors.TextTertiary, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        LiveText(stringResource(R.string.mpb_down_for_quick_channels), size = 10.sp, color = colors.TextTertiary)
-                    }
-                }
+                QuickChannels()
             }
             // ---- the poster, standing above the bar's top-left corner
             if (posterShown) {
@@ -387,10 +482,10 @@ private fun ModernChip(text: String) {
  * focus ring around it; switched on (pinned, reminder set): the theme's accent on the icon.
  */
 @Composable
-private fun ModernPill(icon: ImageVector?, label: String, focused: Boolean, on: Boolean = false, iconOnly: Boolean = false, dot: Boolean = false, tint: Color? = null) {
+private fun ModernPill(icon: ImageVector?, label: String, focused: Boolean, on: Boolean = false, iconOnly: Boolean = false, dot: Boolean = false, tint: Color? = null, floating: Boolean = false) {
     val colors = NuvioTheme.colors
     val shape = RoundedCornerShape(16.dp)
-    val bg = if (focused) colors.FocusBackground else Color.White.copy(alpha = 0.08f)
+    val bg = if (focused) colors.FocusBackground else if (floating) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f)
     val fg = colors.TextPrimary
     Row(
         Modifier.height(30.dp)

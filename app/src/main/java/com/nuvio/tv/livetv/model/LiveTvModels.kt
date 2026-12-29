@@ -633,6 +633,8 @@ data class LiveTvSettings(
     val sequentialNumbers: Boolean = false,
     /** Left while watching opens overlay mode; off: Left returns to the guide's group list. */
     val overlayMode: Boolean = true,
+    /** Left in full screen shows a short time grid over the video instead of the channel list. */
+    val guideOverStream: Boolean = true,
     /** Overlay mode: OK on another channel switches to it and keeps the list open (OK on the playing one closes it). */
     val overlayKeepOpen: Boolean = false,
     /** Overlay mode: the highlighted channel's upcoming shows and show details beside the list. Off: only on Right. */

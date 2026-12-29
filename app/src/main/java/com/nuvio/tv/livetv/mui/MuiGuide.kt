@@ -85,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.onSizeChanged
@@ -2254,6 +2255,13 @@ internal fun guidePreviewDrop(direction: androidx.compose.ui.unit.LayoutDirectio
     else -> 21.dp
 }
 
+private val FROSTED_SHAPE = RoundedCornerShape(18.dp)
+
+/** A frosted card: see-through, lit from the top, with a thin bright edge. No real blur: too dear on a TV box. */
+private fun Modifier.frostedCard(): Modifier = clip(FROSTED_SHAPE)
+    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.05f))))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.03f))), FROSTED_SHAPE)
+
 /**
  * The guide's info panel across the top (Guide board): the show's poster (Show posters on; the channel's logo
  * when off or none is found), where and when it's on, how far in, its description and tags, and the video
@@ -2279,26 +2287,44 @@ private fun GuideInfoPanel(
     if (!details && !preview) { Spacer(Modifier.height(4.dp)); return }
     val small = settings.smallHeader
     val hid = remember(settings.guideInfoHidden) { BarPart.parse(settings.guideInfoHidden) }
-    // The board's open look: no card behind the info panel (the classic look's Guide darkness doesn't apply here).
+    // What's on sits in a frosted card (the classic look's Guide darkness doesn't apply here).
+    val ch = selected?.first
+    val p = selected?.second
+    // Looked up out here: the card's wash and the poster share it.
+    val poster: String? = if (details && BarPart.POSTER !in hid) {
+        val found by androidx.compose.runtime.produceState<String?>(null, ch?.key, p?.startMs to p?.title, settings.showPosters, vm.matchFixes.collectAsState().value) {
+            value = null
+            if (ch == null || !settings.showPosters) return@produceState
+            if (com.nuvio.tv.livetv.data.LiveTvPosterResolver.isChannelFiller(ch, p)) {
+                delay(lookupDelay); com.nuvio.tv.RemoteMotion.awaitIdle(); value = vm.channelPoster(ch, p); return@produceState
+            }
+            if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
+            delay(lookupDelay)
+            // Your poster service's poster; the guide's own image only if it has none.
+            value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() }
+        }
+        found
+    } else null
     Row(
-        Modifier.fillMaxWidth().height(if (small) 104.dp else 156.dp),
+        Modifier.fillMaxWidth().height(if (small) 104.dp else 176.dp),
         horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
     ) {
-        val ch = selected?.first
-        val p = selected?.second
-        if (details) {
+        // The video box stays outside the card: it hangs below the panel, and the card's clip would cut it.
+        if (details) Box(Modifier.weight(1f).fillMaxHeight().frostedCard()) {
+        // The poster washed across the card. Loaded tiny and stretched: it blurs on any Android version, for next to nothing.
+        if (!poster.isNullOrBlank()) coil3.compose.AsyncImage(
+            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(poster).size(12, 18).build(),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            alpha = 0.28f,
+            modifier = Modifier.matchParentSize(),
+        )
+        Row(
+            Modifier.fillMaxSize().padding(if (small) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
+        ) {
             if (BarPart.POSTER !in hid) {
-                val poster by androidx.compose.runtime.produceState<String?>(null, ch?.key, p?.startMs to p?.title, settings.showPosters, vm.matchFixes.collectAsState().value) {
-                    value = null
-                    if (ch == null || !settings.showPosters) return@produceState
-                    if (com.nuvio.tv.livetv.data.LiveTvPosterResolver.isChannelFiller(ch, p)) {
-                        delay(lookupDelay); com.nuvio.tv.RemoteMotion.awaitIdle(); value = vm.channelPoster(ch, p); return@produceState
-                    }
-                    if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
-                    delay(lookupDelay)
-                    // Your poster service's poster; the guide's own image only if it has none.
-                    value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() }
-                }
                 // ---- poster (2:3), or the channel's logo
                 Box(
                     Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(Mui.Raised),
@@ -2342,7 +2368,7 @@ private fun GuideInfoPanel(
                     }.joinToString(" · ")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (settings.showChannelLogos) { MuiLogo(ch.logo, 22.dp, name = ch.name); Spacer(Modifier.width(8.dp)) }
-                        MuiText(label.uppercase(), size = 13, weight = FontWeight.Bold, color = Mui.Dim)
+                        MuiText(label.uppercase(), size = 13, weight = FontWeight.Bold, color = Color(0xFF5286E0))
                     }
                 }
                 val marks = p?.let { com.nuvio.tv.livetv.ui.titleMarks(it.title) }
@@ -2401,6 +2427,7 @@ private fun GuideInfoPanel(
                     }
                 }
             }
+        }
         } else Spacer(Modifier.weight(1f))
         // ---- the video box (16:9): the screen draws the playing channel's picture here
         if (preview) Box(

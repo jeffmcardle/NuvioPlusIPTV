@@ -90,7 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class PlayerDialog { NONE, OPTIONS, AUDIO, SUBTITLES, SCREEN_SIZE, STREAM_INFO, SLEEP, BACKUPS, BACKUP_FLYOUT }
-private enum class ChannelOverlay { NONE, RECENT_CHANNELS, BROWSER, SIMPLE_GUIDE }
+private enum class ChannelOverlay { NONE, RECENT_CHANNELS, BROWSER, SIMPLE_GUIDE, GUIDE_OVER }
 
 /** Right twice within this long, in full screen: the backup channels flyout. */
 /** Seconds before the next episode of a recording starts by itself. */
@@ -893,7 +893,7 @@ fun LiveTvPlayerScreen(
         }
     }
 
-    BackHandler(enabled = listVisible) { channelOverlay = ChannelOverlay.NONE }
+    BackHandler(enabled = listVisible || channelOverlay == ChannelOverlay.GUIDE_OVER) { channelOverlay = ChannelOverlay.NONE }
 
     CompositionLocalProvider {
     Box(
@@ -1266,6 +1266,7 @@ fun LiveTvPlayerScreen(
                             shifting && viewModel.playback.shiftCanSeek() && (bannerVisible || viewModel.playback.shiftIsBehind()) -> {
                                 seekShiftBy(-10_000L * (1 + minOf(e.nativeKeyEvent.repeatCount, 11))); showBanner()
                             }
+                            settings.guideOverStream -> { bannerVisible = false; channelOverlay = ChannelOverlay.GUIDE_OVER }
                             // Modern Interface: Left brings up the bar, then Left / Right move through its options.
                             ModernLook.on && !settings.overlayMode && current != null -> {
                                 if (e.nativeKeyEvent.repeatCount == 0) { panelFull = true; controlFocus = PanelControl.PLAY; showBanner() }
@@ -1795,6 +1796,10 @@ fun LiveTvPlayerScreen(
                 },
                 onClose = { channelOverlay = ChannelOverlay.NONE }
             )
+        }
+
+        if (channelOverlay == ChannelOverlay.GUIDE_OVER) {
+            LiveTvGuideOverStream(viewModel, onClose = { channelOverlay = ChannelOverlay.NONE })
         }
 
         // Channels, groups and each channel's schedule over the existing video surface.
