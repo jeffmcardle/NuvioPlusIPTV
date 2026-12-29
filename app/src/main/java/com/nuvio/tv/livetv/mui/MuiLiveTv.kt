@@ -772,7 +772,8 @@ internal fun MuiLiveTvScreen(
                 title = stringResource(R.string.mui_search_channels), initial = ui.searchQuery,
                 onDone = { q ->
                     searchOpen = false
-                    if (q.isBlank()) vm.leaveSearch() else { vm.setSearchQuery(q); if (tab == 0) jumpGroup = ChannelGroup.SEARCH else sentSearch = q }
+                    // An empty box only leaves search results: sent from any other group, it used to switch groups.
+                    if (q.isBlank()) { if (ui.selectedGroupId == ChannelGroup.SEARCH) vm.leaveSearch() } else { vm.setSearchQuery(q); if (tab == 0) jumpGroup = ChannelGroup.SEARCH else sentSearch = q }
                 },
                 onClose = { searchOpen = false },
             )
@@ -1352,7 +1353,7 @@ private fun MuiBrowse(
                     }
                 }
                 }
-                ListFade(Modifier.align(Alignment.BottomCenter))
+                ListFade(groupState, Modifier.align(Alignment.BottomCenter))
             }
 
             // ---- channels
@@ -1464,7 +1465,7 @@ private fun MuiBrowse(
                     }
                 }
                 }
-                ListFade(Modifier.align(Alignment.BottomCenter))
+                ListFade(channelState, Modifier.align(Alignment.BottomCenter))
             }
 
             // ---- preview + info
@@ -1496,12 +1497,22 @@ internal fun qualityLabel(height: Int): String? = when {
     else -> null
 }
 
-/** The soft fade where the lists run off the bottom of their card. */
+/**
+ * The soft fade where the lists run off the bottom of their card, the same strip as the guide's. Only the row cut off
+ * there fades, never a whole one (it can be the row you are on), so there is none at the end of a list.
+ */
 @Composable
-private fun ListFade(modifier: Modifier = Modifier) {
+private fun ListFade(state: LazyListState, modifier: Modifier = Modifier) {
+    val strip = muiFadePx()
+    val card = Mui.Card
     Box(
-        modifier.fillMaxWidth().height(70.dp)
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Mui.Card))),
+        modifier.fillMaxWidth().height(muiFade()).drawBehind {
+            val h = strip.coerceAtMost(state.cutOffRowPx().toFloat())
+            if (h > 0f) drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(card.copy(alpha = 0f), card), startY = size.height - h, endY = size.height),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h), size = androidx.compose.ui.geometry.Size(size.width, h),
+            )
+        },
     )
 }
 

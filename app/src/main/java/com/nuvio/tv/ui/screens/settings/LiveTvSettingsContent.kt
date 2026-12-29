@@ -2922,7 +2922,7 @@ internal fun LiveTvSettingsContent(
                         FormField(context.getString(R.string.iptv_settings_password), "", src.xtreamPassword, secret = com.nuvio.tv.livetv.parental.ParentalControls.hideLogins(s)),
                         FormField(context.getString(R.string.iptv_settings_user_agent_optional), "", src.userAgent),
                         FormField(context.getString(R.string.iptv_xtream_backup_hosts), "https://backup.example, http://backup2.example:8080",
-                            src.xtreamBackupHosts.joinToString())
+                            src.xtreamBackupHosts.orEmpty().joinToString())
                     ) + if (src.isDispatcharr || src.dispatcharrApiKey.isNotBlank()) listOf(
                         FormField(context.getString(R.string.iptv_dispatcharr_api_key), "", src.dispatcharrApiKey, secret = com.nuvio.tv.livetv.parental.ParentalControls.hideLogins(s))
                     ) else emptyList(),
@@ -2942,7 +2942,8 @@ internal fun LiveTvSettingsContent(
                             playlists.latest(src).copy(
                                 name = v[0].ifBlank { src.name }, xtreamServer = v[1], xtreamUsername = v[2], xtreamPassword = v[3],
                                 userAgent = v[4], useEmbeddedEpg = t, importVod = vod, importLive = live, sportsOnly = sports,
-                                xtreamBackupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1])),
+                                xtreamBackupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1]))
+                                    .takeIf { it.isNotEmpty() || src.xtreamBackupHosts != null },
                                 dispatcharrApiKey = v.getOrNull(6)?.trim() ?: src.dispatcharrApiKey
                             )
                         )

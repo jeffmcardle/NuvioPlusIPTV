@@ -428,8 +428,10 @@ class LiveTvPlaybackController @Inject constructor(
             if (timeshift.session != session) return@launch
             // Never below what's actually still in the buffer (older parts may have been
             // trimmed since): a position earlier than that would just fail the same way again.
-            val startAt = if (session.liveTs != null) (absolutePosition - timeshift.trimmedMs).coerceAtLeast(0L)
-                else positionMs.coerceAtLeast(timeshift.trimmedMs)
+            // The player counts from the first part still in the buffer, so take off what has been
+            // trimmed by now. (Comparing the two as they stood asked for a place past the newest part
+            // once more had been trimmed than the buffer holds.)
+            val startAt = (absolutePosition - timeshift.trimmedMs).coerceAtLeast(0L)
             shiftStartPending = startAt == 0L
             p.setMediaSource(localRecordingSource(session.playUri), startAt)
             p.prepare()
@@ -2919,6 +2921,8 @@ class LiveTvPlaybackController @Inject constructor(
 
     private fun stuck(p: ExoPlayer, requireReady: Boolean): Boolean {
         if (!awaitingFrame || !p.playWhenReady || currentChannel == null || _state.value.error != null) return false
+        // Radio and other sound-only channels never draw a picture: nothing to wait for.
+        if (videoTrackAbsent(p)) return false
         return if (requireReady) p.playbackState == Player.STATE_READY && p.isPlaying
         else p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY
     }

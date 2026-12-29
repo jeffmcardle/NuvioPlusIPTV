@@ -247,7 +247,7 @@
     <string name="iptv_rec_starting_problem">Pokretanje… (%1$s)</string>
     <string name="iptv_rec_duration_recorded">%1$s snimljeno</string>
     <string name="iptv_rec_watch">Gledajte</string>
-    <string name="iptv_rec_stop">Stop</string>
+    <string name="iptv_rec_stop">Zaustavi</string>
     <string name="iptv_rec_settings_cd">Podešavanja snimanja</string>
     <string name="iptv_rec_couldnt_record">Nije moglo da se snimi</string>
     <string name="iptv_rec_info_size">Veličina</string>
@@ -534,7 +534,9 @@
     <string name="iptv_sports_auto_switch_game">Automatski prebaci na utakmicu</string>
     <string name="iptv_sports_auto_switch_game_hint">Kada se podsetnik oglasi, Nuvio se prebacuje na utakmicu minut pre početka (sa 10 sekundi za otkazivanje). Samo dok je Nuvio otvoren. Izbor svake utakmice na njenoj stranici ima prednost</string>
     <string name="iptv_sports_scoring_alerts">Upozorenja o poenima</string>
-    <string name="iptv_sports_scoring_alerts_hint">Mala kartica u uglu kada jedan od vaših timova postigne poen, i konačan rezultat kada se utakmica završi, gde god da ste u aplikaciji. I lige koje pratite dobijaju upozorenja o poenima. Za lige u sportovima sa mnogo poena, kao što je košarka, stiže samo konačan rezultat.</string>
+    <string name="iptv_sports_scoring_alerts_hint">Mala kartica u uglu kada jedan od vaših timova postigne poen, i konačan rezultat kada se utakmica završi, gde god da ste u aplikaciji.</string>
+    <string name="iptv_sports_league_alerts">Upozorenja za lige koje pratim</string>
+    <string name="iptv_sports_league_alerts_hint">Upozorenja o poenima za svaku utakmicu u ligama koje pratite, ne samo za vaše timove. Za lige u sportovima sa mnogo poena, kao što je košarka, stiže samo konačan rezultat.</string>
     <string name="iptv_sports_find_channels_again">Pronađi kanale ponovo</string>
     <string name="iptv_sports_find_channels_again_hint">Sada pretražuje vaše kanale i vodič za današnje utakmice</string>
     <string name="iptv_sports_updating">Ažuriranje sporta…</string>
@@ -1501,7 +1503,7 @@
     <string name="iptv_sports_table_pts">Bod</string>
     <string name="iptv_sports_table_w">P</string>
     <string name="iptv_sports_table_l">I</string>
-    <string name="iptv_sports_table_pct">PCT</string>
+    <string name="iptv_sports_table_pct">PROC</string>
     <string name="iptv_sports_moment_unassisted">(bez asistencije)</string>
     <string name="iptv_sports_play_score">Rezultat</string>
     <string name="iptv_report_copy_short">Kopiraj kratak izveštaj</string>
