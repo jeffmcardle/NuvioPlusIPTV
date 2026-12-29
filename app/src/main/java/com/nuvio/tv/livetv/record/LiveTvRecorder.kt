@@ -70,6 +70,8 @@ class LiveTvRecorder @Inject constructor(
     private val stalker: StalkerGateway,
     // Read only by [openRecordings]; recording itself never needs the channel list.
     private val repository: dagger.Lazy<LiveTvRepository> = dagger.Lazy { error("No channel list") },
+    // Recordings kept on Dispatcharr servers: only ever listed and played, see [allRecordings].
+    private val dispatcharr: dagger.Lazy<DispatcharrRecordings> = dagger.Lazy { error("No servers") },
 ) {
     val appContext: Context get() = context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -102,13 +104,25 @@ class LiveTvRecorder @Inject constructor(
     /** Every recording, newest first. */
     val recordings: StateFlow<List<LiveTvRecording>> = _recordings.asStateFlow()
 
+    val servers: DispatcharrRecordings get() = dispatcharr.get()
+
     /**
-     * [recordings] as lists and playback may use them (see [openRecordings]). [recordings] itself
+     * [recordings] and the ones on Dispatcharr servers, newest first. For showing only: scheduling,
+     * keep-last, moves and the converter work on [recordings], this TV's own.
+     */
+    val allRecordings: StateFlow<List<LiveTvRecording>> by lazy {
+        combine(_recordings, servers.recordings) { own, remote ->
+            if (remote.isEmpty()) own else (own + remote).sortedByDescending { it.startedAtMs }
+        }.stateIn(scope, SharingStarted.Eagerly, _recordings.value)
+    }
+
+    /**
+     * [allRecordings] as lists and playback may use them (see [openRecordings]). [recordings] itself
      * is for recording, which carries on whatever is locked.
      */
     val openRecordings: StateFlow<List<LiveTvRecording>> by lazy {
         combine(
-            _recordings,
+            allRecordings,
             repository.get().channels,
             prefs.settings,
             prefs.userState.map { it.lockedGroups }.distinctUntilChanged(),
@@ -274,6 +288,7 @@ class LiveTvRecorder @Inject constructor(
     /** Checks the network folder for other TVs' recordings now (the Recordings page opened). */
     fun refreshLibrary() {
         libraryWanted.complete(Unit)
+        runCatching { servers.refresh() }
         scope.launch { runCatching { recordingFiles.syncLibrary() } }
     }
 
@@ -282,6 +297,7 @@ class LiveTvRecorder @Inject constructor(
     /** A link the player can open (recordings are served to the player on this device only). */
     @Synchronized
     fun playUrl(rec: LiveTvRecording): String {
+        rec.remote?.let { return it.url }
         optimizationWorker.changed()
         return LiveTvRecordingServer.urlFor(rec.id, File(rec.dir))
     }

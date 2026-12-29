@@ -813,12 +813,21 @@ internal fun MuiLiveTvScreen(
         val leavePaused by vm.leavePaused.collectAsStateWithLifecycle()
         DisposableEffect(vm) {
             vm.canAskToLeave = true
-            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false) }
+            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false); vm.answerStartOver(false) }
         }
         if (leavePaused != null) MuiLeavePausedDialog(
             onKeep = { vm.answerLeavePaused(false) },
             onLeave = { vm.answerLeavePaused(true) },
         )
+        // The channel just picked is having its show recorded on the server; it plays live behind the question.
+        val startOver by vm.startOver.collectAsStateWithLifecycle()
+        startOver?.let { asked ->
+            MuiStartOverDialog(
+                asked.title, asked.whole,
+                onStart = { if (vm.answerStartOver(true)) enterFullscreen() },
+                onLive = { vm.answerStartOver(false) },
+            )
+        }
         // A channel number being typed on the remote.
         if (numberBuffer.isNotEmpty()) {
             Box(Modifier.fillMaxSize().padding(top = 70.dp), contentAlignment = Alignment.TopCenter) {

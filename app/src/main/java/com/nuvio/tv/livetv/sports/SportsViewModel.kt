@@ -492,7 +492,7 @@ class SportsViewModel @Inject constructor(
             rec.status != com.nuvio.tv.livetv.record.RecordingStatus.FAILED &&
                 SportsRecordings.titleKey(rec.title) == key &&
                 (if (rec.programStartMs > 0) rec.programStartMs else rec.startedAtMs) in (ev.startMs - 30 * 60_000L)..(ev.startMs + 90 * 60_000L) &&
-                recorder.playlistFile(rec).isFile
+                (rec.remote != null || recorder.playlistFile(rec).isFile)
         }.maxByOrNull { it.durationSec }
     }
 

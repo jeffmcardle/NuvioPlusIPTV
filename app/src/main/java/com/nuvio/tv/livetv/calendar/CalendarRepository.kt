@@ -1344,19 +1344,32 @@ class CalendarRepository @Inject constructor(
 
     /** True when [hit] is set to record. */
     fun isRecording(hit: CalendarGuideHit): Boolean =
-        scheduler.schedules.value.any { it.channel.key == hit.channelKey && it.startMs == hit.startMs }
+        (scheduler.schedules.value + recorder.servers.bookings.value).any { it.channel.key == hit.channelKey && it.startMs == hit.startMs }
+
+    /** On the channel's Dispatcharr server when it has one, else on this TV. */
+    private fun setToRecord(ch: com.nuvio.tv.livetv.model.LiveChannel, p: EpgProgram): String =
+        if (recorder.servers.handles(ch) && p.stopMs > System.currentTimeMillis()) recorder.servers.add(ch, p) else scheduler.add(ch, p)
+
+    /** [setToRecord] for a plan. False: its server didn't answer, so the plan stays for the next time round. */
+    private suspend fun recordPlanned(ch: com.nuvio.tv.livetv.model.LiveChannel, p: EpgProgram): Boolean =
+        recorder.servers.addPlanned(ch, p) ?: run { scheduler.add(ch, p); true }
+
+    private fun cancelRecording(channelKey: String, startMs: Long) {
+        scheduler.cancel(channelKey, startMs)
+        recorder.servers.cancel(channelKey, startMs)
+    }
 
     /** Sets the episode to record on [hit]'s channel (or cancels it). Returns a message to show. */
     fun record(entry: CalendarEntry, hit: CalendarGuideHit): String {
         val ch = liveRepo.channels.value.firstOrNull { it.key == hit.channelKey } ?: return text(R.string.iptv_calendar_channel_no_longer)
         if (isRecording(hit)) {
-            scheduler.cancel(hit.channelKey, hit.startMs)
+            cancelRecording(hit.channelKey, hit.startMs)
             return text(R.string.iptv_sports_recording_cancelled)
         }
         // Moving it to another channel: the same episode isn't recorded twice.
         channelsOf(entry).filter { it.channelKey != hit.channelKey && isRecording(it) }
-            .forEach { scheduler.cancel(it.channelKey, it.startMs) }
-        return scheduler.add(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { entry.title }))
+            .forEach { cancelRecording(it.channelKey, it.startMs) }
+        return setToRecord(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { entry.title }))
     }
 
     /** The channel of [hit], to tune Live TV to. */
@@ -1367,10 +1380,10 @@ class CalendarRepository @Inject constructor(
         val g = entry.guide ?: return text(R.string.iptv_calendar_not_in_guide)
         val ch = liveRepo.channels.value.firstOrNull { it.key == g.channelKey } ?: return text(R.string.iptv_calendar_channel_no_longer)
         if (isRecording(entry)) {
-            scheduler.cancel(g.channelKey, g.startMs)
+            cancelRecording(g.channelKey, g.startMs)
             return text(R.string.iptv_sports_recording_cancelled)
         }
-        return scheduler.add(ch, EpgProgram(startMs = g.startMs, stopMs = g.stopMs, title = g.title))
+        return setToRecord(ch, EpgProgram(startMs = g.startMs, stopMs = g.stopMs, title = g.title))
     }
 
     /** The channel for [entry], to tune Live TV to. */
@@ -1423,7 +1436,7 @@ class CalendarRepository @Inject constructor(
         return CalendarLiveStatus(
             recording = opts.any { isRecording(it) },
             series = e.kind == CalendarKind.EPISODE && (list.any { it.kind == CalendarPlan.SERIES && it.contentId == e.contentId } ||
-                opts.any { scheduler.seriesFor(it.channelKey, it.title) != null }),
+                opts.any { scheduler.seriesFor(it.channelKey, it.title) != null || recorder.servers.ruleFor(it.channelKey, it.title) != null }),
             reminder = opts.any { h -> rem.any { it.channelKey == h.channelKey && it.startMs == h.startMs } },
             waitRecord = list.any { it.kind == CalendarPlan.RECORD && it.id == key },
             waitRemind = list.any { it.kind == CalendarPlan.REMIND && it.id == key },
@@ -1488,7 +1501,7 @@ class CalendarRepository @Inject constructor(
             gone.done.forEach { tag ->
                 val ch = tag.substringBeforeLast('|')
                 val start = tag.substringAfterLast('|').toLongOrNull() ?: return@forEach
-                if (start > now) scheduler.cancel(ch, start)
+                if (start > now) cancelRecording(ch, start)
             }
             return text(R.string.iptv_calendar_series_stopped, e.title)
         }
@@ -1526,7 +1539,7 @@ class CalendarRepository @Inject constructor(
                     if (p.kind == CalendarPlan.RECORD) {
                         if (channelsOf(e).none { isRecording(it) }) {
                             val ch = channelOf(hit) ?: continue
-                            scheduler.add(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { e.title }))
+                            if (!recordPlanned(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { e.title }))) continue
                         }
                     } else if (reminders.value.none { it.channelKey == hit.channelKey && it.startMs == hit.startMs }) {
                         prefs.addReminder(com.nuvio.tv.livetv.model.Reminder(hit.channelKey, hit.channelName, hit.title.ifBlank { e.title }, hit.startMs))
@@ -1544,7 +1557,7 @@ class CalendarRepository @Inject constructor(
                             val tag = "${hit.channelKey}|${hit.startMs}"
                             if (tag in p.done || channelsOf(e).any { isRecording(it) }) return@forEach
                             val ch = channelOf(hit) ?: return@forEach
-                            scheduler.add(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { e.title }))
+                            if (!recordPlanned(ch, EpgProgram(startMs = hit.startMs, stopMs = hit.stopMs, title = hit.title.ifBlank { e.title }))) return@forEach
                             newTags += tag
                             LiveTvLoadReport.add("Calendar: new episode of ${e.title} (${e.episodeCode.orEmpty()}) set to record on ${hit.channelName}")
                         }

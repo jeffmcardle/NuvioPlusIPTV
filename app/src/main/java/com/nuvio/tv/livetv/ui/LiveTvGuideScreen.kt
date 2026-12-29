@@ -2491,7 +2491,7 @@ private fun LiveTvGuideScreenBody(
                 use24h = settings.use24HourClock,
                 onSchedule = { title, start, stop, days ->
                     manualRecordingFor = null
-                    com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.scheduler.addManual(ch, title, start, stop, days))
+                    com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.scheduleManual(ch, title, start, stop, days))
                     scope.launch { delay(60); runCatching { gridFocus.requestFocus() } }
                 },
                 onKeyword = { keyword -> viewModel.scheduler.addKeyword(ch, keyword) },
@@ -2527,6 +2527,7 @@ private fun LiveTvGuideScreenBody(
                 onRemind = { p -> viewModel.toggleReminder(target.channel, p); menuTarget = null },
                 recordLabel = recordLabel(target.channel, target.block?.program),
                 onRecord = { p -> menuTarget = null; doRecord(target.channel, p) },
+                onRecordHere = if (viewModel.recordsOnServer(target.channel)) { p -> menuTarget = null; viewModel.recordOnThisTv(target.channel, p) } else null,
                 seriesLabel = seriesLabel(target.channel, target.block?.program),
                 onSeries = { p -> menuTarget = null; doSeries(target.channel, p) },
                 onSeriesNew = { p -> menuTarget = null; doSeries(target.channel, p, newOnly = true) },
@@ -4479,6 +4480,8 @@ private fun ChannelContextMenu(
     /** "Record" / "Cancel recording" / "Stop recording" / "Save to Recordings", or null. */
     @androidx.annotation.StringRes recordLabel: Int? = null,
     onRecord: (EpgProgram) -> Unit = {},
+    /** "Record on this TV", where Record means the server; null where it doesn't. */
+    onRecordHere: ((EpgProgram) -> Unit)? = null,
     /** "Record series" / "Stop recording series", or null. */
     @androidx.annotation.StringRes seriesLabel: Int? = null,
     onSeries: (EpgProgram) -> Unit = {},
@@ -4540,6 +4543,7 @@ private fun ChannelContextMenu(
             }
             item { MenuHeader(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record)) }
             if (program != null && recordLabel != null) item { MenuItem(androidx.compose.ui.res.stringResource(recordLabel), onClick = { onRecord(program) }) }
+            if (program != null && recordLabel != null && program.stopMs > now && onRecordHere != null) item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_record_on_this_tv), onClick = { onRecordHere(program) }) }
             if (program != null && seriesLabel != null) item { MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), onClick = { onSeries(program) }) }
             if (program != null && seriesLabel == com.nuvio.tv.R.string.livetv_backups_record_series) item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record_new_episodes), onClick = { onSeriesNew(program) }) }
             item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_schedule_recording), onClick = onScheduleRecording) }

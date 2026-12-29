@@ -122,7 +122,9 @@ data class PlaylistSource(
     /** Ordered alternate addresses for this same Xtream login. */
     val xtreamBackupHosts: List<String> = emptyList(),
     /** Import live channels and listings for Sports Hub, but omit them from normal Live TV. */
-    val sportsOnly: Boolean = false
+    val sportsOnly: Boolean = false,
+    /** Dispatcharr (Xtream login): the API key its recordings are listed and played with. A login: never reported. */
+    val dispatcharrApiKey: String = ""
 ) {
     /** The user agent requests for this playlist go out with ("" = the app default). */
     val effectiveUserAgent: String get() = userAgent.ifBlank { fallbackUserAgent }

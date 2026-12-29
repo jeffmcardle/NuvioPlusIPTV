@@ -16,15 +16,15 @@ import org.junit.rules.ExternalResource
 class LoopbackWithoutVpn : ExternalResource() {
     override fun before() {
         mockkStatic(VpnHttpClient::class)
-        every { VpnHttpClient.wrap(any()) } answers {
-            val client = firstArg<OkHttpClient>()
-            mockk<VpnHttpClient> {
-                every { newCall(any()) } answers {
-                    val request = firstArg<Request>()
-                    check(request.url.host in setOf("localhost", "127.0.0.1", "::1")) { "Host tests must use a local server" }
-                    client.newCall(request)
-                }
-            }
+        every { VpnHttpClient.wrap(any()) } answers { localOnly(firstArg()) }
+        every { VpnHttpClient.wrapForRefresh(any(), any()) } answers { localOnly(firstArg()) }
+    }
+
+    private fun localOnly(client: OkHttpClient) = mockk<VpnHttpClient> {
+        every { newCall(any()) } answers {
+            val request = firstArg<Request>()
+            check(request.url.host in setOf("localhost", "127.0.0.1", "::1")) { "Host tests must use a local server" }
+            client.newCall(request)
         }
     }
 

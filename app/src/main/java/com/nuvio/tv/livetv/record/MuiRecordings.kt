@@ -176,7 +176,7 @@ internal fun MuiRecordingNow(
         Box(Modifier.size(10.dp).clip(CircleShape).background(Mui.Live))
         MuiText(stringResource(R.string.iptv_rec_info_recording_now), size = 15, strong = true)
         MuiText(
-            listOf(rec.title + (rec.episode?.let { " · $it" } ?: ""), rec.channelName, time.format(Date(from)) + " – " + time.format(Date(to)), status).joinToString(" · "),
+            listOfNotNull(rec.title + (rec.episode?.let { " · $it" } ?: ""), rec.channelName, stringResource(R.string.iptv_dispatcharr_badge).takeIf { rec.remote != null }, time.format(Date(from)) + " – " + time.format(Date(to)), status).joinToString(" · "),
             size = 15, color = Mui.Text.copy(alpha = 0.8f), modifier = Modifier.weight(1f),
         )
         MuiProgress(recordingProgress(rec, nowMs), Modifier.width(140.dp), color = Mui.Live)
@@ -265,12 +265,14 @@ internal fun MuiRecordedTab(
                     durationLabel(context, newest.durationSec).takeIf { newest.durationSec > 0 },
                 ).joinToString(" · ")
                 val selected = entry.key == shown.key
+                val serverTag = stringResource(R.string.iptv_dispatcharr_badge)
                 val rowArt = eps.firstNotNullOfOrNull { art[it.id] }
                 val rowBytes = eps.sumOf { it.sizeBytes }
                 val channelLine = if (entry is RecordedShow) listOfNotNull(
                     newest.channelName.takeIf { it.isNotBlank() },
                     shortDayLabel(context, airedOf(newest)),
-                ).joinToString(" · ") else newest.channelName
+                    serverTag.takeIf { eps.any { it.remote != null } },
+                ).joinToString(" · ") else listOfNotNull(newest.channelName, serverTag.takeIf { newest.remote != null }).joinToString(" · ")
                 val detailLine = listOfNotNull(
                     rowArt?.genres?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
                     rowArt?.rating?.let { "★ $it" },
@@ -391,9 +393,9 @@ internal fun MuiRecordedTab(
                     )
                     if (rule != null) {
                         MuiActionRound(androidx.compose.material.icons.Icons.Filled.Tune, stringResource(R.string.mui_rec_series_options), onClick = { onSeriesOptions(rule) })
-                        if (!rule.matchKeyword) MuiActionRound(androidx.compose.material.icons.Icons.Filled.FilterNone, stringResource(R.string.iptv_series_backup_title), onClick = { onSeriesBackups(rule) })
+                        if (!rule.matchKeyword && !rule.onServer) MuiActionRound(androidx.compose.material.icons.Icons.Filled.FilterNone, stringResource(R.string.iptv_series_backup_title), onClick = { onSeriesBackups(rule) })
                     }
-                    if (onMove != null) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_all_to), onClick = { onMove(eps) })
+                    if (onMove != null && eps.any { it.remote == null }) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_all_to), onClick = { onMove(eps.filter { it.remote == null }) })
                     MuiActionRound(androidx.compose.material.icons.Icons.Filled.Delete, stringResource(R.string.iptv_rec_delete_all), onClick = { onDeleteAll(shown) })
                 } else {
                     val resumeMs = states[single.id]?.second
@@ -402,7 +404,7 @@ internal fun MuiRecordedTab(
                         requester = buttonReq, onLong = { onMenu(single) }, onClick = { onPlay(single) },
                     )
                     if (resumeMs != null && !failed) MuiActionRound(androidx.compose.material.icons.Icons.Filled.Replay, stringResource(R.string.iptv_rec_play_from_beginning), onLong = { onMenu(single) }, onClick = { onPlayFromStart(single) })
-                    if (onMove != null && !single.isRecording && !failed) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_to), onLong = { onMenu(single) }, onClick = { onMove(listOf(single)) })
+                    if (onMove != null && single.remote == null && !single.isRecording && !failed) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_to), onLong = { onMenu(single) }, onClick = { onMove(listOf(single)) })
                     MuiActionRound(androidx.compose.material.icons.Icons.Filled.Delete, stringResource(R.string.action_delete), onLong = { onMenu(single) }, onClick = { onDelete(single) })
                 }
             }
@@ -560,7 +562,7 @@ private fun MuiEpisodeRow(
                 }
                 if (!failed && rec.channelName.isNotBlank()) {
                     MuiText(
-                        listOf(rec.channelName, dateLabel(context, airedOf(rec))).joinToString(" · "),
+                        listOfNotNull(rec.channelName, dateLabel(context, airedOf(rec)), stringResource(R.string.iptv_dispatcharr_badge).takeIf { rec.remote != null }).joinToString(" · "),
                         size = 12, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -751,7 +753,7 @@ internal fun MuiSeriesTab(
         val buttonReq = remember(shown.id) { FocusRequester() }
         val backups by androidx.compose.runtime.produceState<Int?>(null, rule) {
             value = null
-            if (rule != null && !rule.matchKeyword && !rule.backupsOff) value = runCatching { backupCount(rule) }.getOrNull()
+            if (rule != null && !rule.matchKeyword && !rule.onServer && !rule.backupsOff) value = runCatching { backupCount(rule) }.getOrNull()
         }
         Column(
             Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Mui.Card)
@@ -811,7 +813,7 @@ internal fun MuiSeriesTab(
                 MuiRuleTile(stringResource(R.string.mui_record), lineOf(shown), Modifier.weight(1f)) { onOptions(shown) }
                 MuiRuleTile(stringResource(R.string.mui_rec_tile_channel), shown.channel.name, Modifier.weight(1f)) { onOptions(shown) }
                 if (rule != null) MuiRuleTile(stringResource(R.string.mui_rec_tile_extra), extraOf(rule), Modifier.weight(1f)) { onOptions(shown) }
-                if (rule != null && !keyword) MuiRuleTile(
+                if (rule != null && !keyword && !rule.onServer) MuiRuleTile(
                     stringResource(R.string.iptv_series_backup_title),
                     when {
                         rule.backupsOff -> stringResource(R.string.iptv_series_backup_off)

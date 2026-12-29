@@ -2970,6 +2970,7 @@ class LiveTvPreferences @Inject internal constructor(
                     addonCatalog = o.optString("addonCatalog"),
                     guideNameMatch = o.optBoolean("guideNameMatch", true),
                     dispatcharr = o.optBoolean("dispatcharr", false),
+                    dispatcharrApiKey = o.optString("dispatcharrApiKey"),
                     lineupM3uUrl = if (o.has("lineupM3uUrl")) o.optString("lineupM3uUrl") else null
                 )
             }
@@ -3005,6 +3006,7 @@ class LiveTvPreferences @Inject internal constructor(
                     .put("catchupShiftMinutes", s.catchupShiftMinutes)
                     .apply {
                         if (s.dispatcharr) put("dispatcharr", true)
+                        if (s.dispatcharrApiKey.isNotBlank()) put("dispatcharrApiKey", s.dispatcharrApiKey)
                         if (s.isXtream) s.lineupM3uUrl?.let { put("lineupM3uUrl", it) }
                         if (s.addonCatalog.isNotBlank()) put("addonType", s.addonType).put("addonCatalog", s.addonCatalog)
                         if (!s.guideNameMatch) put("guideNameMatch", false)

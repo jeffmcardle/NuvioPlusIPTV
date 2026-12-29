@@ -254,7 +254,7 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
                     if (days.isEmpty()) problem = pickDayError
                     else {
                         val start = nextAiring(days)
-                        LiveTvNotice.show(vm.scheduler.addManual(channel, name, start, start + lengthMin * 60_000L, days))
+                        LiveTvNotice.show(vm.scheduleManual(channel, name, start, start + lengthMin * 60_000L, days))
                         onClose()
                     }
                 } else {
@@ -262,7 +262,7 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
                     val stop = start + lengthMin * 60_000L
                     if (stop <= System.currentTimeMillis()) problem = timePassedError
                     else {
-                        LiveTvNotice.show(vm.scheduler.addManual(channel, name, start, stop, emptySet()))
+                        LiveTvNotice.show(vm.scheduleManual(channel, name, start, stop, emptySet()))
                         onClose()
                     }
                 }

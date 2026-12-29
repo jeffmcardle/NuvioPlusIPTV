@@ -7,8 +7,9 @@ import java.io.File
 /** Called on an IO dispatcher once when a finished recording opens with commercial skipping on. */
 internal fun recordingCommercialBreaks(context: Context, recording: LiveTvRecording, playlist: File): List<CommercialBreak> {
     if (recording.status != RecordingStatus.DONE) return emptyList()
-    val dir = playlist.parentFile ?: return emptyList()
     val durationMs = (recording.durationSec * 1000).toLong()
+    if (recording.remote != null) return RecordingCommercials.edl(recording.detectedCommercials.orEmpty(), durationMs)
+    val dir = playlist.parentFile ?: return emptyList()
     return commercialSidecarBreaks(context, dir, durationMs)
         ?: RecordingCommercials.playbackBreaks(playlist, recording.detectedCommercials, durationMs)
 }

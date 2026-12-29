@@ -88,7 +88,7 @@ internal fun BackupChannelMenu(
             channel = channel,
             use24h = settings.use24HourClock,
             onSchedule = { title, start, stop, days ->
-                LiveTvNotice.show(viewModel.scheduler.addManual(channel, title, start, stop, days))
+                LiveTvNotice.show(viewModel.scheduleManual(channel, title, start, stop, days))
                 onDismiss()
             },
             onKeyword = { keyword -> viewModel.scheduler.addKeyword(channel, keyword) },
@@ -137,6 +137,7 @@ internal fun BackupChannelMenu(
                         }
                         onDismiss()
                     }
+                    if (viewModel.recordsOnServer(channel)) item(stringResource(R.string.iptv_record_on_this_tv)) { viewModel.recordOnThisTv(channel, program); onDismiss() }
                     if (program != null && seriesLabel != null) item(seriesLabel) { LiveTvNotice.show(viewModel.toggleSeries(channel, program)); onDismiss() }
                     if (program != null && seriesLabel == recordSeriesLabel) item(stringResource(R.string.livetv_backups_record_new_episodes)) { LiveTvNotice.show(viewModel.toggleSeries(channel, program, newOnly = true)); onDismiss() }
                     item(stringResource(R.string.livetv_backups_schedule_recording)) { step = "manual" }
@@ -191,6 +192,9 @@ internal fun BackupChannelMenu(
                             }
                             onDismiss()
                         }
+                    }
+                    if (viewModel.recordsOnServer(channel)) item {
+                        MenuItem(stringResource(R.string.iptv_record_on_this_tv)) { viewModel.recordOnThisTv(channel, program); onDismiss() }
                     }
                     if (program != null && seriesLabel != null) item {
                         MenuItem(seriesLabel) {
