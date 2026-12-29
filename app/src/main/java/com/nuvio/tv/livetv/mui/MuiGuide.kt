@@ -283,6 +283,8 @@ internal fun MuiGuide(
     // Favourite channels get a star after their name (as in the classic guide and the Channels tab).
     val userNow = vm.userState.collectAsState().value
     val favoriteList = userNow.favorites
+    // Shows recording now or set to record get a red dot, as in the classic guide.
+    val recordingSpans by com.nuvio.tv.livetv.ui.rememberRecordingSpans(vm)
     // Quality badges (Settings › Quality badges): what the channel last played at, else what its name announces.
     val showQuality = settings.showQualityBadges
     val qualityMap = if (showQuality) userNow.channelQuality else emptyMap()
@@ -1354,6 +1356,7 @@ internal fun MuiGuide(
                                     }
                                 }
                                 val english = englishOf(ch)
+                                val rowRecordings = recordingSpans[com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)].orEmpty()
                                 // Rows can lose leading cells while the selected programme remains on screen.
                                 for (p in inWindow) androidx.compose.runtime.key(p.startMs) {
                                     val s = maxOf(p.startMs, windowStart)
@@ -1380,6 +1383,7 @@ internal fun MuiGuide(
                                         // (the block is cut at the window's left edge), not the whole show.
                                         progress = if (live) ((ppm * ((now - windowStart) / 60_000f) - x - GUIDE_ROW_INSET) / (w - GUIDE_ROW_INSET * 2).coerceAtLeast(1.dp)).coerceIn(0f, 1f) else 0f,
                                         replay = replay,
+                                        recording = rowRecordings.any { it.marks(p) },
                                         requester = reqFor(cellKey(ch, p)), scrollPx = { hScroll.value },
                                         moving = { holdingLeft },
                                         onFocus = {
@@ -2086,6 +2090,8 @@ internal fun GuideCell(
     progress: Float,
     /** A past show catch-up can still play: a small replay mark before its title. */
     replay: Boolean = false,
+    /** Recording now or set to record: a red dot before its title. */
+    recording: Boolean = false,
     /** The title marks the show as live / new (shown as tags after the title, as in the classic guide). */
     liveTag: Boolean = false,
     newTag: Boolean = false,
@@ -2155,6 +2161,9 @@ internal fun GuideCell(
             ) {
             Column(verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+            if (recording && w > 56.dp) {
+                Box(Modifier.padding(end = 6.dp).size(10.dp).background(Mui.Live, androidx.compose.foundation.shape.CircleShape))
+            }
             if (replay) {
                 androidx.compose.material3.Icon(
                     Icons.Filled.Replay, null, tint = if (focused) Mui.accent else Mui.Dim,
