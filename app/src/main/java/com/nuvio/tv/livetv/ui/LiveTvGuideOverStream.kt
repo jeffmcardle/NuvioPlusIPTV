@@ -36,15 +36,21 @@ private val CobaltBright = Color(0xFF0047AB)
 /** Cobalt light enough to read as small text on the dark fade. */
 private val CobaltText = Color(0xFF5286E0)
 
-/** A frosted tile: see-through, lit from the top, with a thin bright edge. No real blur: too dear over live video. */
+/** Pale blue the unselected tiles are tinted with. */
+private val GlassTint = Color(0xFF8AB0F0)
+
+/** A frosted tile: see-through, tinted blue, barely lit from the top, with a thin edge. No real blur: too dear over live video. */
 private fun Modifier.glass(selected: Boolean = false, strength: Float = 1f): Modifier = clip(TILE)
     .background(
         if (selected) Brush.horizontalGradient(listOf(CobaltBright, Cobalt))
-        else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.17f * strength), Color.White.copy(alpha = 0.06f * strength)))
+        else Brush.verticalGradient(listOf(GlassTint.copy(alpha = 0.15f * strength), GlassTint.copy(alpha = 0.11f * strength)))
     )
     .border(
         1.dp,
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (selected) 0.55f else 0.26f * strength), Color.White.copy(alpha = 0.03f))),
+        Brush.verticalGradient(
+            if (selected) listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.03f))
+            else listOf(GlassTint.copy(alpha = 0.22f * strength), GlassTint.copy(alpha = 0.10f * strength))
+        ),
         TILE
     )
 
