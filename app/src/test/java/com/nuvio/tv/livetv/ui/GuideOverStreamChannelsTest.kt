@@ -2,6 +2,7 @@ package com.nuvio.tv.livetv.ui
 
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
+import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -54,5 +55,28 @@ class GuideOverStreamChannelsTest {
         for (position in -5..5) assertEquals(listOf(0, 1, 2), guideOverStreamPositions(position, 3).toList())
         assertEquals(emptyList<Int>(), guideOverStreamPositions(0, 0).toList())
         assertEquals(4, guideOverStreamPositions(2, 4).count())
+    }
+
+    @Test fun thePlayingChannelsCopyIsFoundInYourGroup() {
+        val mine = channel(ChannelPlacement.keyFor("sports", "custom:mine"), "custom:mine", 1)
+        val ui = LiveTvUiState(allVisibleChannels = all)
+        assertEquals(1, ui.guideOverStreamRow(listOf(news, mine), "sports"))
+    }
+
+    @Test fun allChannelsIsAlwaysACategoryAndLockedOnesAreNot() {
+        val groups = listOf(
+            ChannelGroup(ChannelGroup.SEARCH, "Search", 3), ChannelGroup("news", "News", 4),
+            ChannelGroup("adult", "Adult", 5, locked = true), ChannelGroup("empty", "Empty", 0),
+        )
+        assertEquals(listOf(ChannelGroup.ALL, "news"), groups.guideOverStreamGroups("All", 9).map { it.id })
+        val withAll = groups + ChannelGroup(ChannelGroup.ALL, "All", 9)
+        assertEquals(listOf("news", ChannelGroup.ALL), withAll.guideOverStreamGroups("All", 9).map { it.id })
+    }
+
+    @Test fun leftGoesBackOnlyAsFarAsNow() {
+        assertEquals(true, guideOverStreamAhead(EpgProgram(200, 300, "Later"), 200, 100))
+        assertEquals(false, guideOverStreamAhead(EpgProgram(50, 150, "On now"), 100, 100))
+        assertEquals(true, guideOverStreamAhead(null, 200, 100))
+        assertEquals(false, guideOverStreamAhead(null, 100, 100))
     }
 }

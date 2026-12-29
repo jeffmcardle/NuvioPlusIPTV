@@ -1032,35 +1032,38 @@ private fun RecentTile(
 }
 
 /**
- * The Skip commercials pop-up over a recording (like YouTube's Skip ad): bottom right for the whole
- * break, white when highlighted (as the bar's buttons are) so OK skips straight away.
+ * The Skip commercials button over a recording, with the look of Nuvio's Skip intro button (SkipIntroButton): bottom left
+ * for the whole break, in the theme colour when [highlighted] so OK skips straight away. The player keeps the remote.
  */
 @Composable
 internal fun SkipCommercialsPopup(visible: Boolean, highlighted: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val tween = androidx.compose.animation.core.tween<Float>(300)
+    val out = androidx.compose.animation.core.tween<Float>(200)
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 },
-        exit = androidx.compose.animation.fadeOut()
+        enter = androidx.compose.animation.scaleIn(tween, initialScale = 0.8f) + androidx.compose.animation.fadeIn(tween),
+        exit = androidx.compose.animation.scaleOut(out, targetScale = 0.8f) + androidx.compose.animation.fadeOut(out)
     ) {
-        val shape = RoundedCornerShape(12.dp)
-        val foreground = if (highlighted) Color(0xFF111111) else Color.White
+        val foreground = if (highlighted) NuvioTheme.colors.OnSecondary else Color.White
         Row(
             modifier = Modifier
-                .graphicsLayer { val s = if (highlighted) 1.04f else 1f; scaleX = s; scaleY = s }
-                .clip(shape)
-                .background(if (highlighted) Color.White else Color.Black.copy(alpha = 0.62f))
-                .border(if (highlighted) 2.dp else 1.dp, Color.White.copy(alpha = if (highlighted) 0.9f else 0.35f), shape)
+                // A focused TV card's size, as on Skip intro.
+                .graphicsLayer { val s = if (highlighted) 1.1f else 1f; scaleX = s; scaleY = s }
+                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                .background(
+                    if (highlighted) NuvioTheme.colors.Secondary
+                    else com.nuvio.tv.ui.theme.NuvioPrimitives.neutral875.copy(alpha = 0.85f)
+                )
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 18.dp, vertical = NuvioTheme.spacing.md),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            LiveText(
-                androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_skip_commercials),
-                size = 16.sp, weight = FontWeight.Bold, color = foreground
+            Icon(Icons.Default.SkipNext, contentDescription = null, tint = foreground, modifier = Modifier.size(20.dp))
+            androidx.tv.material3.Text(
+                text = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_skip_commercials),
+                color = foreground, fontSize = 14.sp, modifier = Modifier.padding(start = NuvioTheme.spacing.sm)
             )
-            Icon(Icons.Default.SkipNext, contentDescription = null, tint = foreground, modifier = Modifier.size(22.dp))
         }
     }
 }

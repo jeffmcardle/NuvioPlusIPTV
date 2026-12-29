@@ -1395,17 +1395,20 @@ internal fun MuiTopRound(
     onLong: (() -> Unit)? = null,
     /** The fill while not selected (on a panel in the card colour: [Mui.Raised]). */
     off: Color = Mui.Card,
+    /** Selected: the guide's cobalt instead of the theme colour (Live TV's tabs). */
+    cobalt: Boolean = false,
     onClick: () -> Unit,
 ) {
     MuiFocusBox(
         modifier, shape = RoundedCornerShape(50), scale = 1f, requester = requester, onFocusChange = onFocusChange,
         onLong = onLong, onClick = onClick, ringGap = if (selected) 2.dp else 0.dp,
     ) { focused ->
-        val fg = if (selected) Mui.onAccent else Mui.Text
+        val fg = if (selected && !cobalt) Mui.onAccent else Mui.Text
         val named = focused || showName
         Box {
             Row(
-                Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50)).background(if (selected) Mui.accent else off)
+                Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50))
+                    .then(if (selected && cobalt) Modifier.muiGlass(RoundedCornerShape(50), selected = true) else Modifier.background(if (selected) Mui.accent else off))
                     .padding(horizontal = if (named) 14.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
             ) {

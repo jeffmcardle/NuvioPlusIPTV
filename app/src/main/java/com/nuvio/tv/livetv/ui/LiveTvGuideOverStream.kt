@@ -2,7 +2,6 @@ package com.nuvio.tv.livetv.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,10 +13,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -25,47 +20,39 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
-import com.nuvio.tv.livetv.data.CatchupUrlBuilder
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
+import com.nuvio.tv.livetv.mui.MuiGlass
 import com.nuvio.tv.livetv.mui.MuiScale
 import com.nuvio.tv.livetv.mui.MuiText
+import com.nuvio.tv.livetv.mui.guideSquiggle
+import com.nuvio.tv.livetv.mui.muiGlass
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ROWS = 4
 private const val SLOT_MS = 30 * 60_000L
 private const val SPAN_MS = 5 * SLOT_MS
 private val NAME_WIDTH = 230.dp
+private val GROUP_WIDTH = 250.dp
+/** How long the highlight rests on a category before its channels show: the same as in the full guide. */
+private const val GROUP_PREVIEW_MS = 350L
+private val TIMES_HEIGHT = 24.dp
 private val ROW_HEIGHT = 58.dp
 private val ROW_GAP = 6.dp
 private val SQUIGGLE_HEIGHT = 12.dp
 /** Channels from the other end of the list whose shows are loaded along with the ones around the highlight. */
 private const val WRAP_PAD = 16
 private val TILE = RoundedCornerShape(12.dp)
-private val Cobalt = Color(0xFF002F75)
-private val CobaltBright = Color(0xFF0047AB)
-/** Cobalt light enough to read as small text on the dark fade. */
-private val CobaltText = Color(0xFF5286E0)
+private val Cobalt = MuiGlass.Cobalt
+private val CobaltBright = MuiGlass.CobaltBright
+private val CobaltText = MuiGlass.CobaltText
 
-/** Pale blue the unselected tiles are tinted with. */
-private val GlassTint = Color(0xFF8AB0F0)
-
-/** A frosted tile: see-through, tinted blue, barely lit from the top, with a thin edge. No real blur: too dear over live video. */
-private fun Modifier.glass(selected: Boolean = false, strength: Float = 1f): Modifier = clip(TILE)
-    .background(
-        if (selected) Brush.horizontalGradient(listOf(CobaltBright, Cobalt))
-        else Brush.verticalGradient(listOf(GlassTint.copy(alpha = 0.15f * strength), GlassTint.copy(alpha = 0.11f * strength)))
-    )
-    .border(
-        1.dp,
-        Brush.verticalGradient(
-            if (selected) listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.03f))
-            else listOf(GlassTint.copy(alpha = 0.22f * strength), GlassTint.copy(alpha = 0.10f * strength))
-        ),
-        TILE
-    )
+private fun Modifier.glass(selected: Boolean = false, strength: Float = 1f): Modifier = clip(TILE).muiGlass(TILE, selected, strength)
 
 /** Every channel, whichever group is open in the guide. The open group itself is left alone. */
 internal fun LiveTvUiState.guideOverStreamChannels(sequentialNumbers: Boolean): List<LiveChannel> {
@@ -75,11 +62,25 @@ internal fun LiveTvUiState.guideOverStreamChannels(sequentialNumbers: Boolean): 
     return if (sequentialNumbers) all.mapIndexed { i, c -> if (c.number == i + 1) c else c.copy(number = i + 1) } else all
 }
 
-/** Where [playing] is in [rows] (every channel), or -1. A copy in one of your groups counts as the channel itself. */
+/**
+ * The categories to pick from. All channels is always there, even when it's switched off in the settings: it's what the
+ * guide opens on. Locked ones are left out, as there is nowhere to type the PIN here.
+ */
+internal fun List<ChannelGroup>.guideOverStreamGroups(allTitle: String, allCount: Int): List<ChannelGroup> {
+    val listed = filter { it.id == ChannelGroup.ALL || (it.id != ChannelGroup.SEARCH && it.count > 0 && !it.locked) }
+    return if (listed.any { it.id == ChannelGroup.ALL }) listed
+    else listOf(ChannelGroup(ChannelGroup.ALL, allTitle, allCount, special = true)) + listed
+}
+
+/** The highlight is on something later than now, so there is something to go back to. */
+internal fun guideOverStreamAhead(show: EpgProgram?, cursor: Long, now: Long): Boolean = (show?.startMs ?: cursor) > now
+
+/** Where [playing] is in [rows], or -1. A copy in one of your groups counts as the channel itself. */
 internal fun LiveTvUiState.guideOverStreamRow(rows: List<LiveChannel>, playing: String?): Int {
     val key = playing?.let { ChannelPlacement.baseKeyOf(it) } ?: return -1
     val row = rowKey(key, allRows)
-    return rows.indexOfFirst { it.key == row }
+    val at = rows.indexOfFirst { it.key == row }
+    return if (at >= 0) at else rows.indexOfFirst { ChannelPlacement.baseKeyOf(it.key).let { base -> base == key || base == row } }
 }
 
 /**
@@ -91,28 +92,45 @@ internal fun guideOverStreamPositions(position: Int, size: Int): IntRange =
 
 /** A wavy line across the guide: above it the last channel, below it the first. */
 @Composable
-private fun Squiggle(modifier: Modifier) = Canvas(modifier) {
-    val wave = 18.dp.toPx()
-    val middle = size.height / 2
-    val swing = size.height * 0.8f
-    val path = Path().apply {
-        moveTo(0f, middle)
-        var x = 0f
-        var up = true
-        while (x < size.width) {
-            quadraticTo(x + wave / 2, if (up) middle - swing else middle + swing, x + wave, middle)
-            x += wave
-            up = !up
+private fun Squiggle(modifier: Modifier) = Canvas(modifier) { guideSquiggle(size.height / 2, size.height) }
+
+@Composable
+private fun groupTitle(group: ChannelGroup): String =
+    if (group.id == ChannelGroup.RECENT) stringResource(R.string.mui_recents) else group.title
+
+/** The categories, level with the channels beside them and going round the same way. */
+@Composable
+private fun GroupColumn(groups: List<ChannelGroup>, index: Int, openId: String, showCounts: Boolean) {
+    Column(Modifier.width(GROUP_WIDTH), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        Spacer(Modifier.height(TIMES_HEIGHT))
+        val positions = guideOverStreamPositions(index, groups.size)
+        fun startsOver(at: Int) = at != positions.first && Math.floorMod(at, groups.size) == 0
+        val rowHeight = if (positions.any { startsOver(it) }) ROW_HEIGHT - (SQUIGGLE_HEIGHT + ROW_GAP) / ROWS else ROW_HEIGHT
+        for (at in positions) {
+            val group = groups[Math.floorMod(at, groups.size)]
+            val selected = Math.floorMod(at, groups.size) == Math.floorMod(index, groups.size)
+            if (startsOver(at)) Squiggle(Modifier.fillMaxWidth().height(SQUIGGLE_HEIGHT))
+            Row(
+                Modifier.fillMaxWidth().height(rowHeight).glass(selected, MuiGlass.GROUP)
+                    // The category showing keeps a touch of the highlight.
+                    .then(if (group.id == openId && !selected) Modifier.background(CobaltBright.copy(alpha = 0.45f)) else Modifier)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MuiText(groupTitle(group), Modifier.weight(1f), size = 15, color = Color.White, strong = selected)
+                if (showCounts) MuiText("${group.count}", size = 13, color = Color.White.copy(alpha = if (selected) 1f else 0.6f))
+            }
         }
     }
-    clipRect { drawPath(path, CobaltText, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)) }
 }
 
 private fun halfHour(ms: Long) = ms - Math.floorMod(ms, SLOT_MS)
 
 /**
  * A short time grid over the playing video: the video stays full screen behind a fade from the bottom.
- * Up / Down: channels, round and round. Left / Right: shows. OK: watch (or replay a past show with catch-up). Back closes.
+ * Up / Down: channels, round and round. Right: later shows. Left: back to what's on now, and from there the categories,
+ * which show their channels as the highlight rests on them; OK or Right goes on to those channels. OK: watch. Back closes the categories, then the guide.
  */
 @Composable
 internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Unit) {
@@ -122,7 +140,15 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val now by viewModel.now.collectAsStateWithLifecycle()
     val recordingSpans by rememberRecordingSpans(viewModel)
-    val channels = remember(ui, settings.sequentialNumbers) { ui.guideOverStreamChannels(settings.sequentialNumbers) }
+    val allChannels = remember(ui, settings.sequentialNumbers) { ui.guideOverStreamChannels(settings.sequentialNumbers) }
+    // The category picked and its channels; null: every channel.
+    var picked by remember { mutableStateOf<Pair<ChannelGroup, List<LiveChannel>>?>(null) }
+    val channels = picked?.second ?: allChannels
+    val allTitle = stringResource(R.string.iptv_settings_all_channels)
+    val groups = remember(ui.groups, allTitle, allChannels.size) { ui.groups.guideOverStreamGroups(allTitle, allChannels.size) }
+    var groupsOpen by remember { mutableStateOf(false) }
+    var groupIndex by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val use24h = settings.use24HourClock
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
@@ -137,6 +163,14 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
         val at = ui.guideOverStreamRow(channels, playback.channelKey)
         if (at >= 0) index = at
     }
+    // The channel list changed under a picked category: read it again.
+    LaunchedEffect(ui) {
+        val group = picked?.first ?: return@LaunchedEffect
+        val list = withContext(Dispatchers.Default) { viewModel.channelsInGroup(group.id) }
+        if (picked?.first?.id == group.id) picked = if (list.isEmpty()) null else group to list
+    }
+    // The guide never looks back: a show that ends while it's open hands the highlight to the next one.
+    LaunchedEffect(now) { if (cursor < now) cursor = now }
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
     LaunchedEffect(activity) { delay(20_000); onClose() }
 
@@ -161,30 +195,56 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
     fun step(forward: Boolean) {
         val list = channel?.let { programs[it.key] }.orEmpty()
         val next = if (forward) list.firstOrNull { it.startMs > cursor } else list.lastOrNull { it.stopMs <= cursor }
-        cursor = when {
+        val to = when {
             // A long gap in the listings: move half an hour, so the times never jump past what's between.
             forward -> minOf(next?.startMs ?: Long.MAX_VALUE, (show?.stopMs ?: (cursor + SLOT_MS)))
             next != null && cursor - next.stopMs <= SLOT_MS -> maxOf(next.startMs, next.stopMs - SLOT_MS)
             else -> cursor - SLOT_MS
         }
+        // Back on what's on now: the times go back to now as well, however much of the show is left.
+        cursor = if (guideOverStreamAhead(channel?.let { showAt(it, to) }, to, now)) to else now
+    }
+
+    fun openGroups() {
+        val open = picked?.first?.id ?: ChannelGroup.ALL
+        groupIndex = groups.indexOfFirst { it.id == open }.coerceAtLeast(0)
+        groupsOpen = true
+    }
+
+    /** Shows the highlighted category's channels: from the one playing if it's there, or else from the first. */
+    suspend fun showGroup() {
+        val group = groups.getOrNull(Math.floorMod(groupIndex, groups.size.coerceAtLeast(1))) ?: return
+        if (group.id == (picked?.first?.id ?: ChannelGroup.ALL)) return
+        val list = if (group.id == ChannelGroup.ALL) allChannels
+            else withContext(Dispatchers.Default) { viewModel.channelsInGroup(group.id) }
+        // Backed out while it was being read.
+        if (!groupsOpen || list.isEmpty()) return
+        picked = if (group.id == ChannelGroup.ALL) null else group to list
+        index = ui.guideOverStreamRow(list, playback.channelKey).coerceAtLeast(0)
+        cursor = now
+    }
+
+    /** On to the highlighted category's channels, without waiting for them to show by themselves. */
+    fun pickGroup() {
+        scope.launch { showGroup(); groupsOpen = false }
+    }
+
+    // Resting on a category shows its channels, as in the full guide. Moving on cancels it.
+    LaunchedEffect(groupsOpen, groupIndex) {
+        if (!groupsOpen) return@LaunchedEffect
+        delay(GROUP_PREVIEW_MS)
+        showGroup()
     }
 
     fun activate() {
         val ch = channel ?: return
-        val p = show
-        if (p != null && p.stopMs <= now && CatchupUrlBuilder.isAvailable(ch, p, now)) {
-            if (viewModel.playCatchup(ch, p)) {
-                ui.groupToReach(ch)?.let(viewModel::selectGroup)
-                onClose()
-            }
-        } else {
-            if (row != ui.guideOverStreamRow(channels, playback.channelKey) || playback.catchupTitle != null) {
-                // Not in the open group: move to one that has it, so Up / Down carry on from this channel.
-                ui.groupToReach(ch)?.let(viewModel::selectGroup)
-                viewModel.preview(ch)
-            }
-            onClose()
-        }
+        // Up / Down in full screen carry on from this channel: in the category picked here, or else in a group that has it.
+        val group = picked?.first?.id
+        val other = row != ui.guideOverStreamRow(channels, playback.channelKey) || playback.catchupTitle != null
+        if (group != null) viewModel.selectGroup(group)
+        else if (other) ui.groupToReach(ch)?.let(viewModel::selectGroup)
+        if (other) viewModel.preview(ch)
+        onClose()
     }
 
     MuiScale(force = true) {
@@ -195,21 +255,30 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                 .onPreviewKeyEvent { e ->
                     // Back closes on release, so the whole press stays here and never reaches full screen's Back.
                     if (e.key == Key.Back) {
-                        if (e.type == KeyEventType.KeyUp) onClose()
+                        if (e.type == KeyEventType.KeyUp) { if (groupsOpen) groupsOpen = false else onClose() }
                         return@onPreviewKeyEvent true
                     }
                     val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                     if (e.type == KeyEventType.KeyUp) {
                         // Only an OK pressed while the guide was open counts.
-                        if (ok && okDown) { okDown = false; activate() }
+                        if (ok && okDown) { okDown = false; if (groupsOpen) pickGroup() else activate() }
                         return@onPreviewKeyEvent ok
                     }
                     activity++
+                    val pressed = e.nativeKeyEvent.repeatCount == 0
                     when (e.key) {
-                        Key.DirectionUp, Key.ChannelUp -> index--
-                        Key.DirectionDown, Key.ChannelDown -> index++
-                        Key.DirectionLeft -> step(forward = rtl)
-                        Key.DirectionRight -> step(forward = !rtl)
+                        Key.DirectionUp, Key.ChannelUp -> if (groupsOpen) groupIndex-- else index--
+                        Key.DirectionDown, Key.ChannelDown -> if (groupsOpen) groupIndex++ else index++
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            val later = (e.key == Key.DirectionRight) != rtl
+                            when {
+                                groupsOpen -> if (later && pressed) pickGroup()
+                                later -> step(forward = true)
+                                guideOverStreamAhead(show, cursor, now) -> step(forward = false)
+                                // Held, it stops at now: the categories take a press of their own.
+                                pressed -> openGroups()
+                            }
+                        }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (e.nativeKeyEvent.repeatCount == 0) okDown = true
                         else -> return@onPreviewKeyEvent false
                     }
@@ -230,7 +299,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                 // The title header, straight on the fade.
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MuiText(stringResource(R.string.iptv_settings_all_channels).uppercase(), size = 12, color = Color.White.copy(alpha = 0.7f), strong = true)
+                        MuiText((picked?.first?.let { groupTitle(it) } ?: allTitle).uppercase(), size = 12, color = Color.White.copy(alpha = 0.7f), strong = true)
                         if (show != null && now >= show.startMs && now < show.stopMs) {
                             MuiText("ON NOW", size = 12, color = CobaltText, strong = true)
                         }
@@ -242,11 +311,16 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth()) {
+                if (groupsOpen) {
+                    GroupColumn(groups, groupIndex, picked?.first?.id ?: ChannelGroup.ALL, settings.showGroupCounts)
+                    Spacer(Modifier.width(12.dp))
+                }
+                BoxWithConstraints(Modifier.weight(1f)) {
                     val track: Dp = maxWidth - NAME_WIDTH - 8.dp
                     fun x(ms: Long): Dp = track * ((ms - start).toFloat() / SPAN_MS)
                     Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
-                        Box(Modifier.fillMaxWidth().height(24.dp)) {
+                        Box(Modifier.fillMaxWidth().height(TIMES_HEIGHT)) {
                             for (i in 0 until (SPAN_MS / SLOT_MS).toInt()) {
                                 val t = start + i * SLOT_MS
                                 MuiText(
@@ -289,7 +363,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                 Box(Modifier.width(track).fillMaxHeight()) {
                                     val visible = programs[ch.key].orEmpty().filter { it.stopMs > start && it.startMs < end }
                                     if (visible.isEmpty()) {
-                                        Box(Modifier.fillMaxSize().glass(rowSelected, 0.6f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                        Box(Modifier.fillMaxSize().glass(rowSelected && !groupsOpen, 0.6f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                                             MuiText("No information", size = 14, color = if (rowSelected) Color.White else Color.White.copy(alpha = 0.55f))
                                         }
                                     }
@@ -298,7 +372,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                         val from = x(maxOf(p.startMs, start))
                                         val width = x(minOf(p.stopMs, end)) - from - 4.dp
                                         if (width <= 2.dp) return@forEach
-                                        val selected = rowSelected && p.startMs == show?.startMs
+                                        val selected = rowSelected && !groupsOpen && p.startMs == show?.startMs
                                         val past = p.stopMs <= now
                                         Column(
                                             Modifier.offset(x = from).width(width).fillMaxHeight()
@@ -329,6 +403,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                 .background(CobaltBright)
                         )
                     }
+                }
                 }
             }
         }
