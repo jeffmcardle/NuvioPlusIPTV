@@ -1530,6 +1530,12 @@ internal fun LiveTvSettingsContent(
                                 { update { it.copy(overlayMode = !it.overlayMode) } }
                             )
                         }
+                        SettingsToggleRow(
+                            "Guide over the picture",
+                            "Left while watching shows a small time grid over the video.",
+                            s.guideOverStream,
+                            { update { it.copy(guideOverStream = !it.guideOverStream) } }
+                        )
                         // Shown either way: it also covers the Backups lists and the Multiview picker.
                         ChoiceRow(context.getString(R.string.iptv_settings_overlay_keep_list_open_when_changing_channel), "live/overlay_keep_open") {
                             SettingsToggleRow(

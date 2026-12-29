@@ -180,6 +180,7 @@ class LiveTvPreferences @Inject internal constructor(
         val guideFilterListings = stringPreferencesKey("guide_filter_listings")
         val sequentialNumbers = booleanPreferencesKey("sequential_numbers")
         val overlayMode = booleanPreferencesKey("overlay_mode")
+        val guideOverStream = booleanPreferencesKey("guide_over_stream")
         val overlayKeepOpen = booleanPreferencesKey("overlay_keep_open")
         val overlayShowDetails = booleanPreferencesKey("overlay_show_details")
         val startOnLiveTv = booleanPreferencesKey("start_on_live_tv")
@@ -894,6 +895,7 @@ class LiveTvPreferences @Inject internal constructor(
             guideFilterListings = p[Keys.guideFilterListings] ?: d.guideFilterListings,
             sequentialNumbers = p[Keys.sequentialNumbers] ?: d.sequentialNumbers,
             overlayMode = p[Keys.overlayMode] ?: d.overlayMode,
+            guideOverStream = p[Keys.guideOverStream] ?: d.guideOverStream,
             overlayKeepOpen = p[Keys.overlayKeepOpen] ?: d.overlayKeepOpen,
             overlayShowDetails = p[Keys.overlayShowDetails] ?: d.overlayShowDetails,
             startOnLiveTv = p[Keys.startOnLiveTv] ?: d.startOnLiveTv,
@@ -1382,6 +1384,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.guideFilterListings] = s.guideFilterListings
         p[Keys.sequentialNumbers] = s.sequentialNumbers
         p[Keys.overlayMode] = s.overlayMode
+        p[Keys.guideOverStream] = s.guideOverStream
         p[Keys.overlayKeepOpen] = s.overlayKeepOpen
         p[Keys.overlayShowDetails] = s.overlayShowDetails
         p[Keys.startOnLiveTv] = s.startOnLiveTv
