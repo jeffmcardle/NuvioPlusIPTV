@@ -305,12 +305,15 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                         }
                     }
                     MuiText(show?.let { titleMarks(it.title).title } ?: channel?.name.orEmpty(), size = 32, strong = true)
-                    MuiText(
-                        listOfNotNull(show?.let { formatRange(it.startMs, it.stopMs, use24h) }, channel?.name).joinToString("  ·  "),
-                        size = 15, color = Color.White.copy(alpha = 0.7f)
-                    )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth()) {
+                // The show's times, under the title and level with the hours. The column below is empty up here, categories or channels.
+                show?.let {
+                    Box(Modifier.width(NAME_WIDTH).height(TIMES_HEIGHT), contentAlignment = Alignment.CenterStart) {
+                        MuiText(formatRange(it.startMs, it.stopMs, use24h), size = 15, color = Color.White.copy(alpha = 0.7f))
+                    }
+                }
                 Row(Modifier.fillMaxWidth()) {
                 if (groupsOpen) {
                     GroupColumn(groups, groupIndex, picked?.first?.id ?: ChannelGroup.ALL, settings.showGroupCounts)
@@ -403,6 +406,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                 .background(CobaltBright)
                         )
                     }
+                }
                 }
                 }
             }
