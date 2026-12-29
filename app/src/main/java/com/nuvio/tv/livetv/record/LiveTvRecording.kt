@@ -92,7 +92,9 @@ data class LiveTvRecording(
     val commercialScanFailed: Boolean = false,
     /** The channel's group when last seen, so the parental lock still applies once the channel is gone. */
     val groupId: String? = null,
-    val group: String? = null
+    val group: String? = null,
+    /** Kept on a Dispatcharr server, not on this TV ([dir] is empty). Never saved. */
+    val remote: RemoteRecording? = null
 ) {
     val isRecording: Boolean get() = status == RecordingStatus.RECORDING
 

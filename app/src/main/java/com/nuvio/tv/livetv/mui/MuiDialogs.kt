@@ -117,17 +117,37 @@ internal fun MuiConfirmDialog(
 }
 
 /**
- * Asked before another channel ends paused (or behind live) TV. The highlight starts on Keep
- * watching. OK only counts once it's pressed in here: the press that picked the channel, or a
- * held button, must not answer the question.
+ * Asked before another channel ends paused (or behind live) TV. The highlight starts on Keep watching.
  */
 @Composable
-internal fun MuiLeavePausedDialog(onKeep: () -> Unit, onLeave: () -> Unit) {
-    val keep = remember { FocusRequester() }
+internal fun MuiLeavePausedDialog(onKeep: () -> Unit, onLeave: () -> Unit) = MuiPickedChannelDialog(
+    title = stringResource(R.string.leave_paused_title), text = stringResource(R.string.leave_paused_text),
+    first = stringResource(R.string.leave_paused_keep), onFirst = onKeep,
+    second = stringResource(R.string.leave_paused_change), onSecond = onLeave, onBack = onKeep,
+)
+
+/** Asked when you pick a channel whose show is being recorded. Back watches live. [whole]: the recording has the show's start. */
+@Composable
+internal fun MuiStartOverDialog(show: String, whole: Boolean, onStart: () -> Unit, onLive: () -> Unit) = MuiPickedChannelDialog(
+    title = show, text = stringResource(R.string.iptv_start_over_text),
+    first = stringResource(if (whole) R.string.iptv_start_over_beginning else R.string.iptv_start_over_recording), onFirst = onStart,
+    second = stringResource(R.string.iptv_start_over_live), onSecond = onLive, onBack = onLive,
+)
+
+/**
+ * A question with two answers, asked as a channel is picked; the highlight starts on [first]. OK only
+ * counts once it's pressed in here: the press that picked the channel, or a held button, must not
+ * answer the question.
+ */
+@Composable
+private fun MuiPickedChannelDialog(
+    title: String, text: String, first: String, onFirst: () -> Unit, second: String, onSecond: () -> Unit, onBack: () -> Unit,
+) {
+    val start = remember { FocusRequester() }
     val pressed = remember { booleanArrayOf(false) }
-    LaunchedEffect(Unit) { muiTakeFocus(keep) }
+    LaunchedEffect(Unit) { muiTakeFocus(start) }
     MuiDialogFrame(
-        title = stringResource(R.string.leave_paused_title), subtitle = stringResource(R.string.leave_paused_text), onClose = onKeep,
+        title = title, subtitle = text, onClose = onBack,
         modifier = Modifier.onPreviewKeyEvent { e ->
             if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) pressed[0] = true
@@ -135,8 +155,8 @@ internal fun MuiLeavePausedDialog(onKeep: () -> Unit, onLeave: () -> Unit) {
         },
     ) {
         MuiDialogButtons {
-            MuiPill(stringResource(R.string.leave_paused_keep), selected = false, requester = keep, onClick = onKeep)
-            MuiPill(stringResource(R.string.leave_paused_change), selected = false, onClick = onLeave)
+            MuiPill(first, selected = false, requester = start, onClick = onFirst)
+            MuiPill(second, selected = false, onClick = onSecond)
         }
     }
 }

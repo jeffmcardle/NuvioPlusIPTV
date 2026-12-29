@@ -64,7 +64,7 @@ internal fun MuiPlayerSheet(
     val close: () -> Unit = { open(null) }
     when (sheet) {
         PlayerSheet.GEAR -> {
-            val recording = remember(channel.key, pb.isPlaying) { vm.recorder.activeFor(channel.key) != null }
+            val recording = remember(channel.key, pb.isPlaying) { vm.isRecordingNow(channel) }
             val subsOn = remember(channel.key, pb.isPlaying) { runCatching { vm.playback.captionsOn() }.getOrDefault(false) }
             val audioTracks = remember(channel.key, pb.isPlaying) { runCatching { vm.playback.audioTracks() }.getOrDefault(emptyList()) }
             val sleepAt by vm.sleepAtMs.collectAsState()

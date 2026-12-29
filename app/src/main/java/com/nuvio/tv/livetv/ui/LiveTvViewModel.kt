@@ -138,6 +138,12 @@ data class LiveTvUiState(
 /** "Until I stop it" recordings still end after this long, so a forgotten one can't fill the drive. */
 private const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
 
+/** A show this new isn't offered from its beginning when you pick the channel. */
+private const val START_OVER_AFTER_MS = 60_000L
+
+/** A server recording's "from the beginning" starts this long before the show's listed start. */
+private const val SHOW_LEAD_MS = 10_000L
+
 /** How long the list must stay the same before the soft-launch copy is written. */
 private const val SOFT_LAUNCH_SAVE_DELAY_MS = 4_000L
 
@@ -890,13 +896,42 @@ class LiveTvViewModel @Inject constructor(
         try { go() } finally { leaving = false }
     }
 
+    /** The channel just picked has its show recording on the server: [title], and whether it has it [whole]. */
+    data class StartOver(val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean)
+
+    private val _startOver = MutableStateFlow<StartOver?>(null)
+    /** "Start from the beginning, or watch live?", asked over the channel, which is already playing live. */
+    val startOver: StateFlow<StartOver?> = _startOver
+
+    private fun offerStartOver(channel: LiveChannel) {
+        if (!canAskToLeave) return
+        val rec = serverRecordingOf(channel) ?: return
+        // Only just begun: live is the beginning.
+        if (System.currentTimeMillis() - maxOf(rec.programStartMs, rec.startedAtMs) < START_OVER_AFTER_MS) return
+        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec))
+    }
+
+    /** The answer. True when it now plays from the beginning; otherwise live just carries on. */
+    fun answerStartOver(fromStart: Boolean): Boolean {
+        val asked = _startOver.value ?: return false
+        _startOver.value = null
+        if (!fromStart) return false
+        val rec = recorder.openRecordings.value.firstOrNull { it.id == asked.recordingId }
+        if (rec != null && watchServerRecording(rec)) return true
+        com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.mui_guide_replay_unavailable))
+        return false
+    }
+
     /**
      * [watchedIn] is the group used for a selection outside the guide, such as Quick Channels.
      * [ask]: false when the app itself changes channel, which never waits for an answer.
+     * [zapping]: on the way through the channels, so nothing is offered on each one.
      */
-    fun preview(channel: LiveChannel, watchedIn: String? = null, startFullscreen: Boolean = false, ask: Boolean = true) {
-        if (ask && askToLeavePaused(channel.key) { preview(channel, watchedIn, startFullscreen) }) return
+    fun preview(channel: LiveChannel, watchedIn: String? = null, startFullscreen: Boolean = false, ask: Boolean = true, zapping: Boolean = false) {
+        if (ask && askToLeavePaused(channel.key) { preview(channel, watchedIn, startFullscreen, zapping = zapping) }) return
+        val wasOn = playback.playingChannel?.key == channel.key
         startPreview(channel, watchedIn, startFullscreen, null)
+        if (ask && !zapping && !wasOn) offerStartOver(channel)
     }
 
     /** Keep the guide position separate from the actual feed used for playback and history. */
@@ -913,6 +948,7 @@ class LiveTvViewModel @Inject constructor(
 
     private fun startPreview(channel: LiveChannel, watchedIn: String?, startFullscreen: Boolean, origin: BackupGuideReturn?) {
         _leavePaused.value = null
+        _startOver.value = null
         session.backupReturn = origin
         cancelWaitingReplay()
         guideProbe?.stop()
@@ -1171,18 +1207,19 @@ class LiveTvViewModel @Inject constructor(
      */
     /** A recording that's under way but hasn't saved its first piece yet (nothing to play so far). */
     fun recordingStillStarting(recordingId: String): Boolean {
-        val rec = recorder.recordings.value.firstOrNull { it.id == recordingId } ?: return false
+        val rec = recorder.allRecordings.value.firstOrNull { it.id == recordingId } ?: return false
+        if (rec.remote != null) return recorder.servers.stillStarting(rec)
         return rec.status == com.nuvio.tv.livetv.record.RecordingStatus.RECORDING && !recorder.playlistFile(rec).isFile
     }
 
-    fun playRecording(recordingId: String, fromStart: Boolean, poster: String? = null): Boolean {
+    fun playRecording(recordingId: String, fromStart: Boolean, poster: String? = null, startAtMs: Long? = null): Boolean {
         val rec = recorder.openRecordings.value.firstOrNull { it.id == recordingId } ?: return false
         val file = recorder.playlistFile(rec)
-        if (!file.isFile) return false
+        if (if (rec.remote != null) recorder.servers.stillStarting(rec) else !file.isFile) return false
         cancelWaitingReplay()
         val ctx = recorder.appContext
         val cid = com.nuvio.tv.livetv.record.RecordingResume.contentIdFor(rec.id)
-        val resume = if (fromStart) 0L else com.nuvio.tv.livetv.record.RecordingResume.load(ctx, cid)?.first ?: 0L
+        val resume = startAtMs ?: if (fromStart) 0L else com.nuvio.tv.livetv.record.RecordingResume.load(ctx, cid)?.first ?: 0L
         // Its own channel when it's still in a playlist (logo, name); else one made from what the
         // recording kept, which is only shown, never tuned to.
         val channel = channelByKey(rec.channelKey) ?: LiveChannel(
@@ -1200,6 +1237,10 @@ class LiveTvViewModel @Inject constructor(
         _catchup.value = CatchupSession(channel, program, 0L, recordingId = rec.id, recordingPoster = poster)
         _recordingEnded.value = null
         recordingSavedAt = 0L
+        rec.remote?.let { remote ->
+            playback.playRemoteRecording(channel, remote.url, rec.title, rec.id, resume) { recorder.servers.stream(remote) }
+            return true
+        }
         playback.playSavedRecording(channel, file, rec.title, rec.id, resume)
         return true
     }
@@ -1231,7 +1272,7 @@ class LiveTvViewModel @Inject constructor(
             .firstOrNull { sh -> sh.episodes.any { it.id == recordingId } } ?: return null
         val i = show.episodes.indexOfFirst { it.id == recordingId }
         val next = show.episodes.getOrNull(i + 1) ?: return null
-        if (!recorder.playlistFile(next).isFile) return null
+        if (next.remote == null && !recorder.playlistFile(next).isFile) return null
         return RecordingUpNext(next.id, next.title, com.nuvio.tv.livetv.record.episodeLabel(recorder.appContext, next))
     }
 
@@ -1243,7 +1284,8 @@ class LiveTvViewModel @Inject constructor(
 
     private fun saveRecordingSpot(s: CatchupSession) {
         val id = s.recordingId ?: return
-        if (playback.savedRecordingId != id) return
+        // Still opening: the player isn't at this recording's spot yet.
+        if (playback.savedRecordingId != id || playback.recordingOpening) return
         val p = playback.player ?: return
         val dur = p.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: (s.program.stopMs - s.program.startMs)
         com.nuvio.tv.livetv.record.RecordingResume.save(
@@ -1446,7 +1488,7 @@ class LiveTvViewModel @Inject constructor(
             }
             // Still being recorded: the seek bar's length grows with it (it was fixed at the
             // length when opened, so you couldn't seek past that point).
-            recorder.recordings.value.firstOrNull { it.id == s.recordingId }?.let { rec ->
+            recorder.allRecordings.value.firstOrNull { it.id == s.recordingId }?.let { rec ->
                 val known = p?.duration?.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: 0L
                 val saved = maxOf((rec.durationSec * 1000).toLong(), known)
                 if (saved > s.program.stopMs - s.program.startMs + 2_000) {
@@ -1485,20 +1527,36 @@ class LiveTvViewModel @Inject constructor(
 
     /** True if the show on now can be watched from its beginning: catch-up, or a recording running on the channel. */
     fun canWatchFromStart(channel: LiveChannel): Boolean =
-        catchupStartPossible(channel) || recorder.activeFor(channel.key) != null
+        catchupStartPossible(channel) || recorder.activeFor(channel.key) != null || serverRecordingOf(channel) != null
+
+    /** The Dispatcharr recording of the show on now (not the extra time after one), unless the parental lock holds it back. */
+    private fun serverRecordingOf(channel: LiveChannel): com.nuvio.tv.livetv.record.LiveTvRecording? =
+        recorder.servers.activeFor(channel.key)?.takeIf { rec ->
+            (rec.programStopMs <= 0L || System.currentTimeMillis() < rec.programStopMs) && recorder.openRecordings.value.any { it.id == rec.id }
+        }
+
+    /** Recording began before the show did (or as good as), so its beginning is there. */
+    private fun hasShowStart(rec: com.nuvio.tv.livetv.record.LiveTvRecording): Boolean =
+        rec.programStartMs > 0L && rec.startedAtMs <= rec.programStartMs + 60_000L
+
+    /** From the show's own start, a little early, past the extra time recorded before it. */
+    private fun watchServerRecording(rec: com.nuvio.tv.livetv.record.LiveTvRecording): Boolean =
+        playRecording(rec.id, fromStart = true, startAtMs = (rec.programStartMs - rec.startedAtMs - SHOW_LEAD_MS).coerceAtLeast(0L))
 
     /** What "from the beginning" means here: the whole show (catch-up), or from where the recording began. */
     @StringRes
     fun restartLabel(channel: LiveChannel): Int =
-        if (catchupStartPossible(channel)) R.string.iptv_guide_watch_from_beginning else R.string.iptv_guide_watch_from_recording_start
+        if (catchupStartPossible(channel) || (recorder.activeFor(channel.key) == null && serverRecordingOf(channel)?.let(::hasShowStart) == true))
+            R.string.iptv_guide_watch_from_beginning else R.string.iptv_guide_watch_from_recording_start
 
     /** Restarts the show that's on now, from its beginning (catch-up), or from the start of the running recording. */
     fun watchFromStart(channel: LiveChannel): Boolean {
         if (catchupStartPossible(channel)) {
             return currentProgram(channel.key)?.let { playCatchup(channel, it, 0L) } ?: false
         }
-        val rec = recorder.activeFor(channel.key) ?: return false
+        val rec = recorder.activeFor(channel.key) ?: serverRecordingOf(channel) ?: return false
         if (askToLeavePaused(channel.key) { watchFromStart(channel) }) return true
+        if (rec.remote != null) return watchServerRecording(rec)
         cancelWaitingReplay()
         if (playback.playingChannel?.key != channel.key) preview(channel)
         playback.playFromRecording(recorder.playlistFile(rec), fromStart = true)
@@ -2357,8 +2415,41 @@ class LiveTvViewModel @Inject constructor(
 
     // ------------------------------------------------------------ recording
 
-    val schedules = scheduler.schedules
-    val seriesRules = scheduler.series
+    /** Shows set to record, on this TV and on Dispatcharr servers. */
+    val schedules = combine(scheduler.schedules, recorder.servers.bookings) { own, booked ->
+        if (booked.isEmpty()) own else (own + booked).sortedBy { it.startMs }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), scheduler.schedules.value)
+    val seriesRules = combine(scheduler.series, recorder.servers.rules) { own, rules -> own + rules }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), scheduler.series.value)
+
+    /** Record on this channel is done by its Dispatcharr server ([recordOnThisTv] is the other way). */
+    fun recordsOnServer(channel: LiveChannel): Boolean = recorder.servers.handles(channel)
+
+    /** True if [program] is set to record, here or on the server. */
+    fun isScheduled(channel: LiveChannel, program: EpgProgram): Boolean =
+        scheduler.isScheduled(channel.key, program) || (recordsOnServer(channel) && recorder.servers.bookingFor(channel.key, program.startMs) != null)
+
+    /** True if the server is recording [program] now. */
+    fun isServerRecording(channel: LiveChannel, program: EpgProgram): Boolean =
+        recordsOnServer(channel) && recorder.servers.runningShow(channel.key, program.startMs) != null
+
+    /** True if the channel is being recorded now, here or on the server. */
+    fun isRecordingNow(channel: LiveChannel): Boolean =
+        recorder.activeFor(channel.key) != null || (recordsOnServer(channel) && recorder.servers.runningOn(channel.key) != null)
+
+    /** A recording set by hand. One that repeats is always this TV's. */
+    fun scheduleManual(channel: LiveChannel, title: String, startMs: Long, stopMs: Long, days: Set<Int>): String =
+        if (days.isEmpty() && recordsOnServer(channel)) recorder.servers.add(channel, EpgProgram(startMs = startMs, stopMs = stopMs, title = title))
+        else scheduler.addManual(channel, title, startMs, stopMs, days)
+
+    /** Records [program] on this TV, on a channel whose server would normally do it. */
+    fun recordOnThisTv(channel: LiveChannel, program: EpgProgram?, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
+        when {
+            program == null -> startHere(channel, onResult)
+            scheduler.isScheduled(channel.key, program) -> onResult(string(R.string.iptv_rec_already_set, titleMarks(program.title).title))
+            else -> scheduleHere(channel, program, onResult)
+        }
+    }
 
     /** Record a show from the guide (or cancel it if it's already set). */
     fun toggleScheduled(channel: LiveChannel, program: EpgProgram, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
@@ -2367,11 +2458,33 @@ class LiveTvViewModel @Inject constructor(
             onResult(string(R.string.iptv_sports_recording_cancelled))
             return
         }
+        // Over already (saved from catch-up) is still this TV's job.
+        if (recordsOnServer(channel) && program.stopMs > System.currentTimeMillis()) {
+            val booking = recorder.servers.bookingFor(channel.key, program.startMs)
+            when {
+                booking != null -> onResult(recorder.servers.cancel(booking))
+                isServerRecording(channel, program) -> stopOnServer(recorder.servers.runningShow(channel.key, program.startMs), onResult)
+                LiveTvRepository.isPlaceholderTitle(program.title) && program.isLive(System.currentTimeMillis()) -> toggleRecording(channel, onResult)
+                else -> onResult(recorder.servers.add(channel, program))
+            }
+            return
+        }
+        scheduleHere(channel, program, onResult)
+    }
+
+    private fun stopOnServer(running: com.nuvio.tv.livetv.record.LiveTvRecording?, onResult: (String) -> Unit): Boolean {
+        if (running == null) return false
+        recorder.servers.stop(running)
+        onResult(string(R.string.iptv_guide_recording_stopped))
+        return true
+    }
+
+    private fun scheduleHere(channel: LiveChannel, program: EpgProgram, onResult: (String) -> Unit) {
         // On now, on a channel without catch-up: record it now (sharing the connection if you're
         // watching it). With catch-up, the whole show is saved from catch-up after it ends.
         val now = System.currentTimeMillis()
         if (channel.catchup == null && now >= program.startMs && now < program.stopMs && recorder.activeFor(channel.key) == null) {
-            if (LiveTvRepository.isPlaceholderTitle(program.title)) toggleRecording(channel, onResult)
+            if (LiveTvRepository.isPlaceholderTitle(program.title)) startHere(channel, onResult)
             else startRecording(channel, program.stopMs + settings.value.recordPostMinutes.coerceAtLeast(0) * 60_000L, program, onResult)
             return
         }
@@ -2384,14 +2497,22 @@ class LiveTvViewModel @Inject constructor(
             scheduler.removeSeries(it.id)
             return string(R.string.iptv_guide_stopped_recording_series, it.title)
         }
+        if (recordsOnServer(channel)) {
+            recorder.servers.ruleFor(channel.key, titleMarks(program.title).title)?.let { return recorder.servers.removeSeries(it) }
+            val sameGuide = repository.channels.value.filter { it.sourceId == channel.sourceId }.mapTo(HashSet()) { it.key }
+            val tagsNew = programs.value.any { (key, list) -> ChannelPlacement.baseKeyOf(key) in sameGuide && list.any { titleMarks(it.title).isNew } }
+            return recorder.servers.addSeries(channel, program, newOnly, guideTagsNew = tagsNew)
+        }
         return scheduler.addSeries(channel, program, newOnly)
     }
 
-    fun isSeries(channel: LiveChannel, program: EpgProgram): Boolean =
-        scheduler.seriesFor(channel.key, titleMarks(program.title).title) != null
+    fun isSeries(channel: LiveChannel, program: EpgProgram): Boolean {
+        val title = titleMarks(program.title).title
+        return scheduler.seriesFor(channel.key, title) != null || (recordsOnServer(channel) && recorder.servers.ruleFor(channel.key, title) != null)
+    }
 
     /** Every recording (for the REC marks in the guide and the player). */
-    val recordings = recorder.recordings
+    val recordings = recorder.allRecordings
 
     /**
      * Record the show on now on [channel] (or stop the recording running on it). Recording
@@ -2405,6 +2526,19 @@ class LiveTvViewModel @Inject constructor(
             onResult(string(R.string.iptv_guide_recording_stopped))
             return
         }
+        if (recordsOnServer(channel)) {
+            if (stopOnServer(recorder.servers.runningOn(channel.key), onResult)) return
+            resolveRecordingProgram(channel) { show ->
+                val booking = show?.let { recorder.servers.bookingFor(channel.key, it.startMs) }
+                onResult(if (booking != null) recorder.servers.cancel(booking) else recorder.servers.add(channel, show))
+            }
+            return
+        }
+        startHere(channel, onResult)
+    }
+
+    /** Records the show on now on this TV. */
+    private fun startHere(channel: LiveChannel, onResult: (String) -> Unit) {
         resolveRecordingProgram(channel) { show ->
             val stop = show?.let { it.stopMs + settings.value.recordPostMinutes.coerceAtLeast(0) * 60_000L }
                 ?: (System.currentTimeMillis() + 60 * 60_000L)
@@ -2428,7 +2562,10 @@ class LiveTvViewModel @Inject constructor(
     private val startingRecordings = HashSet<String>()
 
     fun startRecording(channel: LiveChannel, stopAtMs: Long?, onResult: (String) -> Unit) {
-        resolveRecordingProgram(channel) { show -> startRecording(channel, stopAtMs, show, onResult) }
+        resolveRecordingProgram(channel) { show ->
+            if (recordsOnServer(channel)) onResult(recorder.servers.add(channel, show, stopAtMs ?: (System.currentTimeMillis() + UNTIL_STOPPED_MAX_MS)))
+            else startRecording(channel, stopAtMs, show, onResult)
+        }
     }
 
     private fun resolveRecordingProgram(channel: LiveChannel, ready: (EpgProgram?) -> Unit) {

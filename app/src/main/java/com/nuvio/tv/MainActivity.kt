@@ -1333,16 +1333,18 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                     // still works, and it's always in Live TV by the guide's ⚙).
                     // Keep subscriptions stable. Progress, filenames and schedule edits don't
                     // change the navigation tree unless presence or the live badge changes.
-                    val allRecordings by liveTvRecorder.get().recordings.collectAsState()
+                    val allRecordings by liveTvRecorder.get().allRecordings.collectAsState()
                     val schedules by liveTvRecordingScheduler.get().schedules.collectAsState()
                     val seriesRules by liveTvRecordingScheduler.get().series.collectAsState()
+                    val serverBookings by liveTvRecorder.get().servers.bookings.collectAsState()
+                    val serverRules by liveTvRecorder.get().servers.rules.collectAsState()
                     val recordingNow by remember {
                         derivedStateOf {
                             allRecordings.any { it.status == com.nuvio.tv.livetv.record.RecordingStatus.RECORDING }
                         }
                     }
                     val showRecordings by remember {
-                        derivedStateOf { allRecordings.isNotEmpty() || schedules.isNotEmpty() || seriesRules.isNotEmpty() }
+                        derivedStateOf { allRecordings.isNotEmpty() || schedules.isNotEmpty() || seriesRules.isNotEmpty() || serverBookings.isNotEmpty() || serverRules.isNotEmpty() }
                     }
                     val recordingsInSidebar = liveTvSettingsNow.recordingsInSidebar && liveTvInSidebar && showRecordings
                     val sideMenuHidden = liveTvSettingsNow.sideMenuHidden

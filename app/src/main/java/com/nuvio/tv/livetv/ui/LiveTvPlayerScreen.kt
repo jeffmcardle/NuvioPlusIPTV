@@ -592,11 +592,13 @@ fun LiveTvPlayerScreen(
         }
     }
 
-    // The "Leave paused TV?" question took the remote: the player needs it back once it's answered.
+    // The "Leave paused TV?" and "Start from the beginning?" questions took the remote: the player needs it back once answered.
     val leavePaused by viewModel.leavePaused.collectAsStateWithLifecycle()
+    val startOver by viewModel.startOver.collectAsStateWithLifecycle()
+    val questionUp = leavePaused != null || startOver != null
     var leaveAsked by remember { mutableStateOf(false) }
-    LaunchedEffect(leavePaused != null) {
-        if (leavePaused != null) { leaveAsked = true; swallowOkUp = false; return@LaunchedEffect }
+    LaunchedEffect(questionUp) {
+        if (questionUp) { leaveAsked = true; swallowOkUp = false; return@LaunchedEffect }
         if (!leaveAsked) return@LaunchedEffect
         leaveAsked = false
         for (wait in longArrayOf(60, 150, 300)) {
@@ -607,7 +609,7 @@ fun LiveTvPlayerScreen(
     }
 
     fun zap(direction: Int) {
-        viewModel.zap(playback.channelKey, direction)?.let { viewModel.preview(it) }
+        viewModel.zap(playback.channelKey, direction)?.let { viewModel.preview(it, zapping = true) }
     }
 
     fun openRecentChannels() {

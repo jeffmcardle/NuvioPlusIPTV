@@ -715,6 +715,62 @@ class LiveTvPlaybackController @Inject constructor(
         }
     }
 
+    /** A recording on a server: what to open for it now (it changes when the recording ends). Null: one on this box. */
+    @Volatile private var remoteRecording: (suspend () -> com.nuvio.tv.livetv.record.RemoteStream?)? = null
+
+    /** Where [remoteRecording] is to open, until the player has been given it: its own position means nothing before that. */
+    @Volatile private var remoteOpenAt: Long? = null
+    val recordingOpening: Boolean get() = remoteOpenAt != null
+
+    /** [playSavedRecording] for a recording kept on a Dispatcharr server; [stream] is asked again on every reload. */
+    fun playRemoteRecording(channel: LiveChannel, link: String, title: String, recordingId: String, startAtMs: Long,
+                            stream: suspend () -> com.nuvio.tv.livetv.record.RemoteStream?) {
+        play(channel, overrideUrl = link, catchupTitle = title, sourceLater = true)
+        if (_player == null) return
+        recordingReloads = 0
+        savedRecordingId = recordingId
+        savedRecordingPlaylist = null
+        remoteRecording = stream
+        replayLocal = true
+        archiveStartPending = false
+        leadSeekMs = 0L
+        fallbackUrls.clear()
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"$title\": playing from the server" + if (startAtMs > 0) " from ${startAtMs / 1000} s" else "")
+        openRemoteRecording(startAtMs)
+    }
+
+    private fun openRemoteRecording(atMs: Long) {
+        val p = _player ?: return
+        val id = savedRecordingId ?: return
+        val stream = remoteRecording ?: return
+        recordingWatchFrom = -1L
+        remoteOpenAt = atMs
+        p.stop()
+        p.clearMediaItems()
+        p.playWhenReady = true
+        shiftJob?.cancel()
+        shiftJob = scope.launch {
+            val now = stream()
+            if (savedRecordingId != id) return@launch
+            if (now == null) {
+                _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
+                return@launch
+            }
+            adaptiveBuffer.sourceChanged()
+            val source = com.nuvio.tv.livetv.multiview.LiveTvMediaSourceBuilder(
+                forcedMime = if (now.hls) MimeTypes.APPLICATION_M3U8 else null, bufferSize = bufferSize,
+            ).build(now.url, now.headers, isLive = now.hls).let(::withAudioSync)
+            // Given with the source, so a load that fails before it's ready doesn't lose the spot.
+            p.setMediaSource(source, atMs)
+            remoteOpenAt = null
+            p.prepare()
+            var waited = 0
+            while (waited < 15_000 && p.playbackState != Player.STATE_READY) { delay(100); waited += 100 }
+            // A growing playlist asked for its start opens at its newest piece instead.
+            if (savedRecordingId == id && p.playbackState == Player.STATE_READY && kotlin.math.abs(p.currentPosition - atMs) > 3_000) p.seekTo(atMs)
+        }
+    }
+
     /** A commercial seek must follow the initial or recovered resume seek for this recording. */
     suspend fun awaitRecordingPosition(id: String): Boolean {
         if (savedRecordingId != id) return false
@@ -735,6 +791,13 @@ class LiveTvPlaybackController @Inject constructor(
      */
     private fun reloadSavedRecording(atMs: Long) {
         val p = _player ?: return
+        if (remoteRecording != null) {
+            reconnectJob?.cancel()
+            _state.value = _state.value.copy(error = null, isBuffering = true)
+            recordingSmoothSince = 0L
+            openRemoteRecording(remoteOpenAt ?: atMs)
+            return
+        }
         val playlist = savedRecordingPlaylist ?: return
         val id = savedRecordingId ?: return
         reconnectJob?.cancel()
@@ -757,7 +820,8 @@ class LiveTvPlaybackController @Inject constructor(
     private fun recoverSavedRecording(why: String) {
         val p = _player ?: return
         val at = p.currentPosition.coerceAtLeast(0L)
-        if (recordingReloads >= MAX_RECORDING_RELOADS) {
+        // A server writes the finished file for minutes after a recording ends: keep asking for it.
+        if (recordingReloads >= if (remoteRecording != null) MAX_REMOTE_RELOADS else MAX_RECORDING_RELOADS) {
             com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording: $why; still not playing after $recordingReloads reloads")
             recordingWatchFrom = -1L
             p.stop()
@@ -769,7 +833,7 @@ class LiveTvPlaybackController @Inject constructor(
         _state.value = _state.value.copy(error = null, isBuffering = true)
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            delay(recordingReloads * 1_000L)
+            delay(recordingReloads.coerceAtMost(10) * 1_000L)
             if (savedRecordingId != null) reloadSavedRecording(at)
         }
     }
@@ -1514,6 +1578,8 @@ class LiveTvPlaybackController @Inject constructor(
         plainPausedLive = false
         savedRecordingId = null
         savedRecordingPlaylist = null
+        remoteRecording = null
+        remoteOpenAt = null
         _ownTimeline.value = false
         if (fastLive != null || _shiftStartedAt.value != null) stopShift()
         if (_recordingPlayback.value != null) { _recordingPlayback.value = null; shiftJob?.cancel() }
@@ -1603,7 +1669,7 @@ class LiveTvPlaybackController @Inject constructor(
             if (startAlwaysBuffer(channel, url, fastTs, directHandoff)) { p.playWhenReady = true; return }
         }
         // A TS catch-up replay: saved while it plays, for instant skipping.
-        if (catchupTitle != null && catchupCache && channel.drm == null &&
+        if (catchupTitle != null && catchupCache && !sourceLater && channel.drm == null &&
             stalkerMimeType != StalkerMimeProbe.HLS && stalkerMimeType != StalkerMimeProbe.DASH &&
             !url.substringBefore('?').endsWith(".m3u8", ignoreCase = true) && startReplayCache(channel, url)
         ) return
@@ -1814,6 +1880,8 @@ class LiveTvPlaybackController @Inject constructor(
         activeAddonChannel = null
         savedRecordingId = null
         savedRecordingPlaylist = null
+        remoteRecording = null
+        remoteOpenAt = null
         clearStarting()
         reconnectJob?.cancel()
         stopReplayCache()
@@ -3649,6 +3717,7 @@ class LiveTvPlaybackController @Inject constructor(
         private val IO_ERRORS = 2000..2999
         /** A recording from Recordings: reloads after an error or a freeze before saying it stopped. */
         private const val MAX_RECORDING_RELOADS = 3
+        private const val MAX_REMOTE_RELOADS = 15
         /** A recording from Recordings with no progress for this long while it should play = frozen. */
         private const val RECORDING_STALL_MS = 10_000L
         /** No progress for this long while it should be playing = stalled. */

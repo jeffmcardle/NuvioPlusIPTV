@@ -719,6 +719,11 @@ private fun OverlayModeContent(
                     recordMenu = null
                     activity++
                 }
+                if (p.stopMs > now && viewModel.recordsOnServer(ch)) MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_record_on_this_tv)) {
+                    viewModel.recordOnThisTv(ch, p)
+                    recordMenu = null
+                    activity++
+                }
                 if (seriesLabel != null) MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), if (recordLabel == null) Modifier.focusRequester(first) else Modifier) {
                     com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.toggleSeries(ch, p))
                     recordMenu = null
