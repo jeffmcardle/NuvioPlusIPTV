@@ -146,7 +146,7 @@
     <string name="iptv_calendar_episodes_whole_season">%1$d серий (весь сезон)</string>
     <string name="iptv_calendar_vs">vs</string>
     <string name="iptv_calendar_final">КОНЕЦ</string>
-    <string name="iptv_calendar_live_badge">● LIVE</string>
+    <string name="iptv_calendar_live_badge">● В ЭФИРЕ</string>
     <string name="iptv_calendar_this_week">Эта неделя</string>
     <string name="iptv_calendar_next_week">Следующая неделя</string>
     <string name="iptv_calendar_last_week">Прошлая неделя</string>
@@ -534,7 +534,9 @@
     <string name="iptv_sports_auto_switch_game">Переключаться на игру автоматически</string>
     <string name="iptv_sports_auto_switch_game_hint">Когда срабатывает напоминание, Nuvio переключается на игру за минуту до начала (с 10 секундами на отмену). Только пока Nuvio открыт. Выбор каждой отдельной игры на её странице важнее</string>
     <string name="iptv_sports_scoring_alerts">Оповещения о голах</string>
-    <string name="iptv_sports_scoring_alerts_hint">Небольшая карточка в углу, когда одна из ваших команд забивает, и итоговый счёт, когда игра заканчивается, где бы вы ни были в приложении. Лиги, за которыми вы следите, тоже получают оповещения о голах. Для лиг в результативных видах спорта, таких как баскетбол, — только итоговый счёт.</string>
+    <string name="iptv_sports_scoring_alerts_hint">Небольшая карточка в углу, когда одна из ваших команд забивает, и итоговый счёт, когда игра заканчивается, где бы вы ни были в приложении.</string>
+    <string name="iptv_sports_league_alerts">Оповещения по лигам, за которыми я слежу</string>
+    <string name="iptv_sports_league_alerts_hint">Оповещения о голах в каждом матче лиг, за которыми вы следите, а не только ваших команд. Для лиг в результативных видах спорта, таких как баскетбол, — только итоговый счёт.</string>
     <string name="iptv_sports_find_channels_again">Найти каналы снова</string>
     <string name="iptv_sports_find_channels_again_hint">Просматривает ваши каналы и гид для сегодняшних игр сейчас</string>
     <string name="iptv_sports_updating">Обновляю «Спорт»…</string>
@@ -980,7 +982,7 @@
     <string name="iptv_sports_playing_badge">▶ ИДЁТ</string>
     <string name="iptv_sports_has_possession">Мяч у %1$s</string>
     <string name="iptv_sports_batting">Бьёт %1$s</string>
-    <string name="iptv_sports_live_badge">● LIVE</string>
+    <string name="iptv_sports_live_badge">● В ЭФИРЕ</string>
     <string name="iptv_sports_final_badge">КОНЕЦ</string>
     <string name="iptv_sports_premium_live_event">★ ПРЕМИАЛЬНОЕ ЖИВОЕ СОБЫТИЕ</string>
     <string name="iptv_sports_weekly_show">ЕЖЕНЕДЕЛЬНОЕ ШОУ</string>

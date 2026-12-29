@@ -61,6 +61,9 @@ import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// Made once: making a pattern is slow, and these were made again on every call.
+private val NOT_FILE_SAFE = Regex("[^a-zA-Z0-9]+")
+
 /**
  * Everything behind the Sports page: today's games from ESPN (refreshed every 30 seconds while
  * a game is on and you're looking, much less otherwise), sports found in your guide, and which
@@ -1254,14 +1257,15 @@ class SportsRepository @Inject constructor(
     /** A followed team's game on now (by the clock, from the saved scores), with Scoring Alerts on. */
     private fun followedGameOn(): Boolean {
         val f = follows.value
-        val alerts = settings.value.scoringAlerts && (f.teams.isNotEmpty() || f.pins.isNotEmpty() || f.leagues.isNotEmpty())
+        val alerts = settings.value.scoringAlerts && !f.isEmpty
+        val leagues = settings.value.leagueAlerts
         val picked = f.alertGames.mapTo(HashSet()) { it.eventId }
         if (!alerts && picked.isEmpty()) return false
         val now = System.currentTimeMillis()
         return (leagueData.value.values + weekData.value.values).any { d ->
             d.events.any { ev ->
                 ev.hasTime && ev.state != GameState.POST && now >= ev.startMs - 5 * MINUTE && now < endEstimate(ev) &&
-                    (ev.id in picked || (alerts && ev.sides.any { f.alertsFor(ev.leagueId, it.team.id) }))
+                    (ev.id in picked || (alerts && ev.sides.any { f.alertsFor(ev.leagueId, it.team.id, leagues) }))
             }
         }
     }
@@ -1313,14 +1317,14 @@ class SportsRepository @Inject constructor(
 
     /**
      * Leagues shown on the Sports page by default (your region), plus any league you follow a
-     * team or the whole league in, or have chosen to show from the Leagues dialog. This is a
+     * team or the whole league in, or have chosen to show from the Leagues dialog, minus those you turned off there. This is a
      * display scope, not a fetch one: every built-in league with live data is fetched for
      * everyone (see [allEspnLeagues], [updateOnce]) so browsing to a league outside this list
      * still works, just without the "your region" head start on the Hub's default view.
      */
     fun activeLeagues(s: SportsSettings = settings.value, f: SportsFollows = follows.value): List<League> {
         val mine = followedLeagueIds(f)
-        return SportsCatalog.ordered(s).filter { SportsCatalog.shown(it, s) || it.id in mine }
+        return SportsCatalog.ordered(s).filter { SportsCatalog.isOn(it, s, mine) }
     }
 
     /** Every built-in league ESPN has data for, region and follows aside: the fetch scope. */
@@ -1600,9 +1604,12 @@ class SportsRepository @Inject constructor(
                         else {
                             // A league being asked directly while a game is on: today alone is enough
                             // most of the time (yesterday and tomorrow hardly change), a third of the requests.
-                            val busy = data[l.id]?.events?.any { it.state == GameState.LIVE || (it.state == GameState.PRE && it.startMs in (now - 15 * MINUTE)..(now + 10 * MINUTE)) } == true
+                            val busyGames = data[l.id]?.events?.filter { it.state == GameState.LIVE || (it.state == GameState.PRE && it.startMs in (now - 15 * MINUTE)..(now + 10 * MINUTE)) }.orEmpty()
+                            val busy = busyGames.isNotEmpty()
+                            // A game still on after midnight US Eastern is under yesterday's ESPN day.
+                            val busyDays = busyGames.mapTo(HashSet()) { SportsFetchPlan.espnDay(it.startMs) }
                             var direct = (useDirect && !espnRefused) || feeds.sharedDead(now)
-                            var askDays = if (direct) SportsFetchPlan.daysToFetch(days, busy, leagueData.value[l.id] != null, fullAt[l.id] ?: 0L, now) else days
+                            var askDays = if (direct) SportsFetchPlan.daysToFetch(days, busy, leagueData.value[l.id] != null, fullAt[l.id] ?: 0L, now, busyDays) else days
                             // The days that answered: the others keep their saved games.
                             val answered: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
                             val raws = if (!direct) fetchViaSharedCache(l, days, now, answered = answered)
@@ -1630,6 +1637,7 @@ class SportsRepository @Inject constructor(
                         lastScoreFailureAt.remove(l.id)
                         if (parsed == null) {
                             checkedAt[l.id] = System.currentTimeMillis()
+                            scoresReadAt[l.id] = System.currentTimeMillis()
                             touch(File(dir, "sb_${safe(l.id)}.json"))
                             same.incrementAndGet()
                             return@onSuccess
@@ -1640,14 +1648,19 @@ class SportsRepository @Inject constructor(
                         read.incrementAndGet()
                         val before = leagueData.value[l.id]?.events
                         val at = System.currentTimeMillis()
+                        // A copy saved before the app was closed, or held while it was in the
+                        // background, is too old to alert on: what changed since isn't news.
+                        val beforeRecent = SportsAlertAge.recent(maxOf(leagueData.value[l.id]?.fetchedAt ?: 0L, scoresReadAt[l.id] ?: 0L), at)
+                        if (before != null && !beforeRecent) alertsQuietUntil[l.id] = SportsAlertAge.quietUntil(at, scoreDelayMs.value)
                         checkedAt[l.id] = at
+                        scoresReadAt[l.id] = at
                         // Only when a game actually changed: everything built from the games
                         // (the page, rows, finding channels) is worked out again on every change.
                         if (before != parsed || leagueData.value[l.id]?.error != null) leagueData.update { it + (l.id to LeagueData(parsed, at, null)) }
                         val file = File(dir, "sb_${safe(l.id)}.json")
                         if (before != parsed || resave.remove("sb|" + l.id)) saveGames(file, at, parsed) else touch(file)
                         // With Score Delay on, alerts come from the delayed scores instead (see watchDelayedScores).
-                        if (before != null && scoreDelayMs.value <= 0) noticeScoring(l, before, parsed)
+                        if (before != null && beforeRecent && scoreDelayMs.value <= 0) noticeScoring(l, before, parsed)
                     }.onFailure { e ->
                         if (e is ScoreRefreshDeferred) return@onFailure
                         lastScoreFailureAt[l.id] = System.currentTimeMillis()
@@ -1770,6 +1783,10 @@ class SportsRepository @Inject constructor(
 
     /** When a league's games were last looked at (they may not have changed, so weren't replaced). */
     private val checkedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** When a league's scores were last really read, changed or not ([checkedAt] also moves when a league is passed over). */
+    private val scoresReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Leagues whose last change came from an old copy: their delayed scores raise no alert until then (see [SportsAlertAge]). */
+    private val alertsQuietUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** When each league last had all its days read (see [SportsFetchPlan]). */
     private val fullAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun lastChecked(key: String, d: LeagueData?): Long = maxOf(d?.fetchedAt ?: 0L, checkedAt[key] ?: 0L)
@@ -3567,6 +3584,7 @@ class SportsRepository @Inject constructor(
                         .groupBy { it.leagueId }
                         .forEach { (leagueId, changed) ->
                             val league = SportsCatalog.league(leagueId) ?: return@forEach
+                            if ((alertsQuietUntil[leagueId] ?: 0L) > System.currentTimeMillis()) return@forEach
                             noticeScoring(league, changed.mapNotNull { before[it.id] }, changed)
                         }
                 }
@@ -3582,13 +3600,14 @@ class SportsRepository @Inject constructor(
     private fun noticeScoring(league: League, before: List<SportsEvent>, after: List<SportsEvent>) {
         val f = follows.value
         val alerts = settings.value.scoringAlerts
+        val leagues = settings.value.leagueAlerts
         val picked = f.alertGames.mapTo(HashSet()) { it.eventId }
         if (!alerts && picked.isEmpty()) return
         val old = before.associateBy { it.id }
         for (ev in after) {
             val prev = old[ev.id] ?: continue
             val chosen = ev.id in picked
-            fun mine(teamId: String) = alerts && f.alertsFor(league.id, teamId)
+            fun mine(teamId: String) = alerts && f.alertsFor(league.id, teamId, leagues)
             // Full time: once, as the game goes from live to finished.
             if (ev.state == GameState.POST && prev.state == GameState.LIVE) {
                 if (ev.hasScore && (chosen || ev.sides.any { mine(it.team.id) })) {
@@ -3600,7 +3619,7 @@ class SportsRepository @Inject constructor(
             if (ev.state != GameState.LIVE || !ev.hasScore) continue
             if (!prev.hasScore) continue
             for (side in ev.sides) {
-                if (!chosen && !(alerts && f.everyScoreAlertsFor(league, side.team.id))) continue
+                if (!chosen && !(alerts && f.everyScoreAlertsFor(league, side.team.id, leagues))) continue
                 val was = prev.sides.firstOrNull { it.team.id == side.team.id }?.score?.toDoubleOrNull() ?: continue
                 val nowScore = side.score?.toDoubleOrNull() ?: continue
                 if (nowScore > was) SportsLive.alert(SportsAlert(RugbyLive.fix(ev, rugbyLive.value, System.currentTimeMillis()), side.team, league))
@@ -4032,16 +4051,27 @@ class SportsRepository @Inject constructor(
     }
 
     /** A league's own button on the Sports top bar (and its row under My Teams): on or off. */
-    fun togglePin(leagueId: String) = updateFollows { f ->
-        if (leagueId in f.pins) f.copy(pins = f.pins - leagueId, unpinned = f.unpinned + leagueId)
-        else f.copy(pins = f.pins + leagueId, unpinned = f.unpinned - leagueId, setUp = true)
+    fun togglePin(leagueId: String) {
+        if (leagueId !in follows.value.pins) showAgain(listOf(leagueId))
+        updateFollows { f ->
+            if (leagueId in f.pins) f.copy(pins = f.pins - leagueId, unpinned = f.unpinned + leagueId)
+            else f.copy(pins = f.pins + leagueId, unpinned = f.unpinned - leagueId, setUp = true)
+        }
+    }
+
+    /** Following a whole league turns it back on in All Events, if you had turned it off there. */
+    private fun showAgain(ids: Collection<String>) {
+        if (ids.any { "-$it" in settings.value.hiddenLeagues }) updateSettings { SportsCatalog.withoutOff(ids, it) }
     }
 
     /** Follows (or stops following) every one of [ids] at once: a whole sport's leagues from the Follow screen. */
-    fun setPins(ids: Collection<String>, on: Boolean) = updateFollows { f ->
-        val set = ids.toSet()
-        if (on) f.copy(pins = f.pins + ids.filter { it !in f.pins }, unpinned = f.unpinned - set, setUp = true)
-        else f.copy(pins = f.pins.filter { it !in set }, unpinned = f.unpinned + set)
+    fun setPins(ids: Collection<String>, on: Boolean) {
+        if (on) showAgain(ids)
+        updateFollows { f ->
+            val set = ids.toSet()
+            if (on) f.copy(pins = f.pins + ids.filter { it !in f.pins }, unpinned = f.unpinned - set, setUp = true)
+            else f.copy(pins = f.pins.filter { it !in set }, unpinned = f.unpinned + set)
+        }
     }
 
     fun toggleLeague(leagueId: String) = updateFollows { f ->
@@ -4107,11 +4137,11 @@ class SportsRepository @Inject constructor(
     }
 
     /**
-     * Whether this game's scores come as alerts already: a team or league you follow, with Scoring Alerts on.
+     * Whether this game's scores come as alerts already: a team you follow, with Scoring Alerts on, or a league you follow with its alerts on too.
      * Not for a high-scoring sport's league followed whole (final scores only), so a game there can still be picked.
      */
     fun alertsFromFollows(ev: SportsEvent, f: SportsFollows = follows.value): Boolean =
-        settings.value.scoringAlerts && ((f.followsWholeLeague(ev.leagueId) && SportsCatalog.league(ev.leagueId)?.sport?.leagueAlertsFinalOnly != true) ||
+        settings.value.scoringAlerts && ((settings.value.leagueAlerts && f.followsWholeLeague(ev.leagueId) && SportsCatalog.league(ev.leagueId)?.sport?.leagueAlertsFinalOnly != true) ||
             ev.sides.any { f.followsTeam(ev.leagueId, it.team.id) })
 
     /**
@@ -4275,7 +4305,7 @@ class SportsRepository @Inject constructor(
         return listOf(now - DAY, now, now + DAY).map { f.format(java.util.Date(it)) }
     }
 
-    private fun safe(id: String) = id.replace(Regex("[^a-zA-Z0-9]+"), "_")
+    private fun safe(id: String) = id.replace(NOT_FILE_SAFE, "_")
 
     companion object {
         private const val TAG = "Sports"

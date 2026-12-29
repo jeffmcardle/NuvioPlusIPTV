@@ -2721,7 +2721,7 @@ private fun dayOrWord(startMs: Long, now: Long, word: String): String {
 
 /**
  * The soft edges of the guide (as on the Sports pages): shows running past the right edge fade out, and while the
- * list can still scroll down the last rows fade out at the bottom, so nothing looks cut off. The rows themselves fade
+ * list can still scroll down the row cut off at the bottom fades out, so nothing looks cut off. The rows themselves fade
  * (no colour band is painted over them), so whatever background is picked shows through. One layer for the whole list.
  */
 @Composable
@@ -2733,13 +2733,14 @@ private fun Modifier.guideEdgeFade(
 ): Modifier {
     val canScroll by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollForward } }
     val more = bottom && canScroll
+    val strip = muiFadePx()
     if (!right && !more) return this
     return this
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
             if (right) {
-                val w = 48.dp.toPx().coerceAtMost(size.width / 2f)
+                val w = strip.coerceAtMost(size.width / 2f)
                 if (w > 0f) drawRect(
                     androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
                     topLeft = Offset(size.width - w, 0f), size = Size(w, size.height),
@@ -2747,7 +2748,8 @@ private fun Modifier.guideEdgeFade(
                 )
             }
             if (more) {
-                val h = 44.dp.toPx().coerceAtMost(size.height / 2f)
+                // Only the row cut off by the bottom edge fades, never a whole one (it can be the row you are on).
+                val h = strip.coerceAtMost(state.cutOffRowPx().toFloat())
                 if (h > 0f) drawRect(
                     androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - h, endY = size.height),
                     topLeft = Offset(0f, size.height - h), size = Size(size.width, h),

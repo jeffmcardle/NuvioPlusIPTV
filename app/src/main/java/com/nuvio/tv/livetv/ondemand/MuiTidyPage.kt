@@ -75,6 +75,7 @@ import com.nuvio.tv.livetv.mui.muiGlowPadding
 import com.nuvio.tv.livetv.mui.muiGlowRoom
 import com.nuvio.tv.livetv.mui.muiBottomFade
 import com.nuvio.tv.livetv.mui.muiEdgeFade
+import com.nuvio.tv.livetv.mui.muiFade
 import com.nuvio.tv.livetv.mui.MuiGlowRoom
 import com.nuvio.tv.livetv.mui.muiRememberFocus
 import com.nuvio.tv.livetv.mui.muiBackRow
@@ -222,9 +223,9 @@ internal fun MuiTidyBody(
     // Rows running off the bottom of the screen fade out instead of being cut off (only while there is more below),
     // and the highlighted row is kept clear of the fade. Going back up, a row stops where the first row sits
     // when the page opens (its name showing, the same gap under the top bar) instead of sliding up to it.
-    FadeRoom(start = TOP_ROOM, end = BOTTOM_FADE, pin = pinRows) {
+    FadeRoom(start = TOP_ROOM, end = BOTTOM_ROOM, pinned = pageState.takeIf { pinRows }) {
         LazyColumn(
-            Modifier.fillMaxSize().muiGlowRoom().muiBottomFade(if (pageState.canScrollForward) BOTTOM_FADE else 0.dp)
+            Modifier.fillMaxSize().muiGlowRoom().muiBottomFade(if (pageState.canScrollForward) muiFade() else 0.dp, beyond = MuiGlowRoom)
                 .focusRequester(contentFocus)
                 .focusProperties { enter = { (MuiTidyFocus.key?.let { reqs[it] } ?: firstKey?.let { reqs[it] }) ?: FocusRequester.Default } }
                 .focusGroup(),
@@ -243,7 +244,7 @@ internal fun MuiTidyBody(
                             if (row.hasMore && last >= row.items.size - 8) onLoadMore(row.catalogId)
                         }
                     }
-                    FadeRoom(start = SIDE_FADE, end = SIDE_FADE) {
+                    FadeRoom(start = SIDE_ROOM, end = SIDE_ROOM) {
                         LazyRow(Modifier.muiGlowRoom().rowEdgeFade(state).muiRememberFocus().keepFocusIn(right = true).muiBackRow(), state = state, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = muiGlowPadding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
                             items(row.items, key = { it.id }) { card ->
                                 val key = "c:" + row.catalogId + ":" + card.id
@@ -271,7 +272,7 @@ internal fun MuiTidyBody(
                     MuiText(col.title, size = 20, strong = true)
                     val directors = col.id == TidyIds.DIRECTORS
                     val colState = rememberLazyListState()
-                    FadeRoom(start = SIDE_FADE, end = SIDE_FADE) {
+                    FadeRoom(start = SIDE_ROOM, end = SIDE_ROOM) {
                         LazyRow(Modifier.muiGlowRoom().rowEdgeFade(colState).muiRememberFocus().keepFocusIn(right = true).muiBackRow(), state = colState, horizontalArrangement = Arrangement.spacedBy(if (directors) 22.dp else 14.dp), contentPadding = muiGlowPadding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
                             items(col.folders, key = { it.id }) { f ->
                                 val key = "f:" + col.id + ":" + f.id
@@ -437,9 +438,9 @@ internal fun MuiTidyPlaceholder() {
     }
 }
 
-/** How far the cards fade out at the left and right edges of the screen, and the rows at the bottom (glow room included). */
-private val SIDE_FADE = 56.dp + MuiGlowRoom
-private val BOTTOM_FADE = 64.dp + MuiGlowRoom
+/** How far from the left and right edges a highlighted card stops, and a row from the bottom (glow room included): well clear of the fades. */
+private val SIDE_ROOM = 56.dp + MuiGlowRoom
+private val BOTTOM_ROOM = 64.dp + MuiGlowRoom
 /** Where a highlighted card stops near the top: under its row's name, as the first row is placed on opening. */
 private val TOP_ROOM = 58.dp
 
@@ -447,10 +448,11 @@ private val TOP_ROOM = 58.dp
  * A row of cards fades out at the left and right edges of the screen instead of showing cards cut off there: the
  * left only once the row has moved on (the first card never fades), the right only while there are more cards.
  */
+@Composable
 private fun Modifier.rowEdgeFade(state: androidx.compose.foundation.lazy.LazyListState): Modifier =
     muiEdgeFade(
-        start = if (state.canScrollBackward) SIDE_FADE else 0.dp,
-        end = if (state.canScrollForward) SIDE_FADE else 0.dp,
+        start = if (state.canScrollBackward) muiFade() else 0.dp,
+        end = if (state.canScrollForward) muiFade() else 0.dp,
     )
 
 /**
@@ -462,22 +464,35 @@ private fun Modifier.rowEdgeFade(state: androidx.compose.foundation.lazy.LazyLis
 internal fun FadeRoom(
     start: androidx.compose.ui.unit.Dp,
     end: androidx.compose.ui.unit.Dp,
-    /** Always moves the highlighted one to [start], instead of just far enough. */
-    pin: Boolean = false,
+    /**
+     * This list always moves the highlighted row to its top, instead of just far enough. It goes by the row, not the card
+     * in it: the card grows while it is highlighted, and following that made the rows jiggle on Left and Right.
+     */
+    pinned: LazyListState? = null,
     content: @Composable () -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val lead = with(density) { start.toPx() }
     val trail = with(density) { end.toPx() }
-    val spec = remember(lead, trail, pin) {
+    val spec = remember(lead, trail, pinned) {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float>
                 get() = com.nuvio.tv.livetv.mui.muiScrollSpec()
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val stop = offset + size
+                if (pinned != null) {
+                    val info = pinned.layoutInfo
+                    // The card's middle stays put while it grows. (Rows are counted from below the list's top padding.)
+                    val middle = offset + size / 2f + info.viewportStartOffset
+                    val row = info.visibleItemsInfo.firstOrNull { middle >= it.offset && middle < it.offset + it.size }
+                        ?: return offset - lead
+                    if (row.offset < 0 && !pinned.canScrollBackward) return 0f
+                    if (row.offset > 0 && !pinned.canScrollForward) return 0f
+                    return row.offset.toFloat()
+                }
                 return when {
-                    pin || size > containerSize - lead - trail -> offset - lead
+                    size > containerSize - lead - trail -> offset - lead
                     offset < lead -> offset - lead
                     stop > containerSize - trail -> stop - (containerSize - trail)
                     else -> 0f

@@ -949,6 +949,8 @@ class LiveTvViewModel @Inject constructor(
     private fun startPreview(channel: LiveChannel, watchedIn: String?, startFullscreen: Boolean, origin: BackupGuideReturn?) {
         _leavePaused.value = null
         _startOver.value = null
+        // A backup takes the place of the channel it stands in for: that one isn't "the channel before".
+        val replaced = uiState.value.replacedByBackup(playback.playingChannel?.key, origin, session.backupReturn)
         session.backupReturn = origin
         cancelWaitingReplay()
         guideProbe?.stop()
@@ -977,7 +979,7 @@ class LiveTvViewModel @Inject constructor(
             if (addToRecent && shown == ChannelGroup.RECENT && session.heldRecent.value == null) {
                 session.heldRecent.value = prefs.userState.first().recent
             }
-            prefs.recordWatched(channel.key, addToRecent = addToRecent)
+            prefs.recordWatched(channel.key, addToRecent = addToRecent, backupOf = replaced)
             val user = prefs.userState.first()
             if (origin != null) {
                 if (origin.profile == activeProfileId.value) prefs.setLastGroup(origin.group)
@@ -1680,7 +1682,10 @@ class LiveTvViewModel @Inject constructor(
      * groups), loaded first at start-up so the row fills in straight away.
      */
     private val homeRowKeys: kotlinx.coroutines.flow.Flow<List<String>> =
-        combine(displayChannels, userState, settings) { channels, user, s ->
+        // Only what the lists use, as for the guide's own lists: saving the last channel, its picture
+        // quality or audio track (several saves on every channel change) rebuilt the row's list over
+        // every channel each time.
+        combine(displayChannels, userState.distinctUntilChanged { a, b -> sameForLists(a, b) }, settings) { channels, user, s ->
             if (!s.homeRowEnabled || channels.isEmpty()) emptyList()
             else {
                 val groupId = when (s.homeRowSource) {
@@ -2676,13 +2681,12 @@ class LiveTvViewModel @Inject constructor(
         val all = settings.value.zapMode == ZapMode.ALL || ui.channels.isEmpty()
         val anchor = if (all) null else backupReturn(currentKey, ui)?.takeIf { it.group == ui.selectedGroupId }
         val key = anchor?.row ?: ui.rowKey(currentKey, if (all) ui.allRows else ui.selectedRows)
-        val found = list.indexOfFirst { it.key == key }
-        // Playing from one spot, zapping in another spot's group: start from that channel's spot here.
-        val idx = if (found >= 0) found else list.indexOfFirst {
-            key != null && ChannelPlacement.baseKeyOf(it.key) == ChannelPlacement.baseKeyOf(key)
-        }
-        val next = if (idx < 0) 0 else Math.floorMod(idx + dir, list.size)
-        return list[next]
+        // The channel playing isn't in the group on screen (reached by its number, Last Channel, a
+        // backup's Switch, or after only looking at another group in the channel list): the
+        // channels next to it in the whole lineup, where Up and Down both used to tune that
+        // group's first channel.
+        return if (all) zapTarget(list, key, dir)
+        else zapTarget(list, key, dir, ui.allRows?.channels ?: ui.allVisibleChannels, ui.rowKey(currentKey, ui.allRows))
     }
 
     /** The channel with this number, looking in the current group first (numbers can repeat). */
@@ -3247,6 +3251,27 @@ internal fun prepareGuideLists(
             defaultGroupId = defaultGroupId
         )
     }
+}
+
+/**
+ * The channel [dir] steps from [key] in [list] (wrapping round). When [key] isn't in [list]: the
+ * one [dir] steps from [widerKey] in [wider] instead, and only without that [list]'s first channel.
+ */
+internal fun zapTarget(
+    list: List<LiveChannel>, key: String?, dir: Int,
+    wider: List<LiveChannel> = emptyList(), widerKey: String? = key
+): LiveChannel? {
+    if (list.isEmpty()) return null
+    fun spot(channels: List<LiveChannel>, k: String?): Int {
+        if (k == null) return -1
+        val found = channels.indexOfFirst { it.key == k }
+        // Playing from one spot, zapping in another spot's group: start from that channel's spot here.
+        return if (found >= 0) found else channels.indexOfFirst { ChannelPlacement.baseKeyOf(it.key) == ChannelPlacement.baseKeyOf(k) }
+    }
+    val idx = spot(list, key)
+    if (idx >= 0) return list[Math.floorMod(idx + dir, list.size)]
+    val other = spot(wider, widerKey)
+    return if (other >= 0) wider[Math.floorMod(other + dir, wider.size)] else list[0]
 }
 
 internal fun LiveTvUiState.resolvePreviousChannel(key: String?, lookup: (String) -> LiveChannel?): LiveChannel? {

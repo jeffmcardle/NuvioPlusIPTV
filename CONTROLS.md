@@ -154,6 +154,7 @@ The same remote keys and menus as the classic full screen, with these difference
 | **OK** (bar hidden or showing) or **◀ / ▶** (bar hidden) | Shows the bar's buttons, on play/pause: play/pause, **Go live** (while behind live), **TV Guide**, **Channels** (channel list over the video), **Game**, **Backups**, **Favorite**, the audio language, **Record**, **Multiview**, **Pin score** / **Remind me** (when they apply), **More**. **◀ / ▶** move between them (the row slides along), **OK** runs one |
 | **▲** (from the buttons) | Seek: **◀ / ▶** move a marker through the show or the pause buffer (hold to go faster); a card above it shows the seek picture at that spot (or why there isn't one yet), the time and how far behind live that is; **OK** jumps there (with nothing moved, **OK** pauses / plays); **Back** or **▼** leaves the line and keeps what's playing. Seeking with **◀ / ▶** or **⏪ / ⏩** shows the same card for a moment |
 | **▼** (from the buttons) | Opens Quick Channels under the bar (hidden until then) |
+| **Play/Pause, Play, Pause** | Play / pause, wherever the highlight is (Quick Channels too); holding it counts once |
 | **▲ / ▼** (bar hidden), **CH+ / CH−** | Next / previous channel, as in the classic full screen |
 | **▲ / ▼** on a highlight or trailer | Shows the bar on its seek line (there are no channels to change to); its buttons are play/pause, audio, **Quality** and **More** |
 | **More** (or hold **OK**) | The More sheet on the right: tiles for subtitles, audio and sync, sleep timer, record, stream info, reload, Multiview, previous channel (and watch from the start / Go live, find in Nuvio, the bell when they apply); then the play bar's settings and this channel's Favorite / Hide / Settings. **Back** goes up one page, then closes it |
@@ -321,7 +322,7 @@ Opened with the round **Follow** button (Pick Your Teams) or **Hold OK** on **Al
 | **OK** on **Exclude titles** (Following, and leagues without teams) | Guide titles to leave out of Sports: add one, or pick one to edit or remove it |
 | **OK** on **Scheduled events / TV guide listings / Both** (leagues found in your guide) | Which listings the league shows |
 | **OK** in **Following** | Stop following that team, league or name · a suggested team: follow it |
-| **OK** on a league (Edit League List) | Turn it on or off in Sports (leagues you follow stay on) |
+| **OK** on a league (Edit League List) | Turn it on or off in Sports, leagues you follow too (your teams' games stay in My Sports) |
 | **Hold OK** on a league (Edit League List) | Move it up or down (its place in Sports), or follow or stop following it |
 | **OK** on **Turn all on / Turn all off** | Every league of the sport at once |
 | **Back** | Close the page |
