@@ -23,13 +23,21 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Both grids request only settled, on-screen rows. Leaving the guide cancels even the current read. */
 @Composable
-internal fun StalkerGuideRows(vm: LiveTvViewModel, list: LazyListState, channels: List<LiveChannel>, at: Long) {
+internal fun StalkerGuideRows(
+    vm: LiveTvViewModel,
+    list: LazyListState,
+    channels: List<LiveChannel>,
+    at: Long,
+    /** The channel in a row of the list, and that row's key: a list that goes round has more rows than channels. */
+    indexOf: (Int) -> Int = { it },
+    keyOf: (Int, String) -> String = { _, key -> key },
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(vm, lifecycle, list, channels, at) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val visible = snapshotFlow {
                 list.layoutInfo.visibleItemsInfo.mapNotNull { item ->
-                    channels.getOrNull(item.index)?.takeIf { it.key == item.key && it.stalkerRef != null }
+                    channels.getOrNull(indexOf(item.index))?.takeIf { keyOf(item.index, it.key) == item.key && it.stalkerRef != null }
                 }
             }
             combine(visible, vm.status, vm.guideGeneration) { rows, status, generation ->

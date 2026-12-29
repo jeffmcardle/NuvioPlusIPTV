@@ -506,7 +506,7 @@ fun LiveTvPlayerScreen(
         while (upNextSec > 0) { delay(1_000); upNextSec-- }
         if (!viewModel.playNextRecording()) onBack()
     }
-    // The Skip commercials pop-up (like YouTube's Skip ad): bottom right for the whole break, already
+    // The Skip commercials pop-up (looks like Nuvio's Skip intro): bottom left for the whole break, already
     // highlighted so OK skips. Not while auto-skip is about to jump the break by itself, and tucked
     // away while the play bar is up (Back closes the bar and it's highlighted again). Shown in the
     // guide's full screen too: that's where recordings play.
@@ -1837,7 +1837,7 @@ fun LiveTvPlayerScreen(
             SkipCommercialsPopup(
                 visible = !bannerVisible,
                 highlighted = controlFocus == null && browseKey == null,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 56.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = NuvioTheme.spacing.xxl, bottom = 30.dp),
                 onClick = ::skipCommercial
             )
         }
