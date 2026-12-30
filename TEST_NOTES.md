@@ -12,38 +12,24 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Live TV
 
 ## Sports
-- Sports: winter sports are here: biathlon, alpine and cross-country skiing, ski jumping and more. Follow them in Pick Your Teams, under More Sports.
+- Games now have your Sports card design everywhere a poster shows, instead of your guide provider's picture: the guide, the play bar, the overlay, search, Recordings, the Calendar, and Home's channel rows and big picture. Recordings and replays never show the score.
 
 ## NuTube and Music
 
 ## Settings
 
 ## Movies, Shows and Home
+- Add Tidy View rows to Home: Trending, Popular and Top Rated movies or series from your own playlists, a row of genre tiles, a row of director tiles, or one genre or director as its own row. In Reorder Home Catalogs, pick Add a row, then On Demand. They work with Tidy View on or off.
+- Tidy View opens faster after restarting the app, because the finished page is saved.
 
 ## From Nuvio 1.2.0-beta.11
 
 ## Good to know
 
 ## Fixed
-- More of the features we've added are now translated in every language.
-- Live games stay on Today in All Events after midnight until they end, instead of moving to Yesterday.
-- Sports: games with the USA or Czechia now find their streams in your add-ons.
-- Channel up and down, Last Channel and Back do what you expect after a backup channel or a jump to another group.
-- The remote's Play/Pause works while you're in Quick Channels, and picking a channel there no longer opens the bar again. A spot you marked on the seek line but didn't confirm is forgotten when the bar hides.
-- Pausing or recording some streams could fill the memory and close the app.
-- Rewind Anytime carries on from the right spot after a hiccup.
-- Radio channels no longer restart when you go in and out of full screen.
-- Multiview keeps playing when a playlist update only changes a channel's name, logo or number.
-- Guide search: Left from the results no longer gets stuck, and an empty search stays in the group you're in.
-- Recordings: stopping a series puts the highlight back on the list, so a second OK can't stop another series.
-- Reminders that came due while the app was in the background no longer show up hours later.
-- Sports: "Game page" opens the game page with Game Autoplay on too.
-- NuTube: likes, comments and channel details load again after they failed, and pressing Like twice counts once.
-- Seekr works with Seek Thumbnails turned off.
-- Movies: less work in the background while a movie plays, which may help with short hitches on small devices.
-- Sports: score alerts are only for the teams you follow again. To also get them for every game in the leagues you follow, turn on "Alerts for Leagues I Follow" under Scoring Alerts in Settings › Live TV & extras › Sports. It's off by default.
-- On Demand: trailers show their video at the top again with Tidy View on, there's no more line beside them with it off, and Tidy View's rows stay still when you go left and right.
-- NuTube: the message shown when a video stops is now in your language.
+- The guide's shows now run all the way to the edge of the screen, and their fades at the right and bottom are as small as the ones in Sports.
+- New titles from your playlists go in their Tidy View genres again, instead of staying in Other.
+- Favorites, your own groups and hidden or locked groups you set to "This profile" or "All profiles" are combined between your devices, instead of one device's list replacing the other's.
+- How often playlists and guides update now syncs between your devices.
 
 ## Thanks
-- deirdeezy, who found why USA games missed their add-on streams and sent a fix.
