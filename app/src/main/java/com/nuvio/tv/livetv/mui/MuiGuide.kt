@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -682,7 +683,7 @@ internal fun MuiGuide(
         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
             when {
                 exposeAll -> null
-                windowStart < baseStart -> archiveRenderWindow(windowStart, scroll.value, scroll.viewportSize, ppmPx, wPx - nameWPx.toInt())
+                windowStart < baseStart -> archiveRenderWindow(windowStart, scroll.value, scroll.viewportSize, ppmPx, wPx + with(density) { MuiMargin.roundToPx() } - nameWPx.toInt())
                 else -> guideRenderWindow(windowStart, scroll.value, scroll.viewportSize, ppmPx)
             }
         }
@@ -912,8 +913,10 @@ internal fun MuiGuide(
     val previewOverSearch = settings.showPreview &&
         androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
-    Column(Modifier.fillMaxSize().onSizeChanged { wPx = it.width }) {
-        header()
+    // The shows run on through the page's margin to the edge of the screen. The margin isn't counted in the width the
+    // times and the channel column are worked out from, so both keep their size, and the info panel stays inside it.
+    Column(Modifier.fillMaxSize().onSizeChanged { wPx = (it.width - with(density) { MuiMargin.roundToPx() }).coerceAtLeast(0) }) {
+        Box(Modifier.absolutePadding(right = MuiMargin)) { header() }
         // Time runs left to right here in every language. Mirrored, in Arabic and Hebrew, the shows ran the other way
         // from the times over them, the now line and what Left and Right do. Text still follows its own direction.
         androidx.compose.runtime.CompositionLocalProvider(
@@ -2317,8 +2320,9 @@ private fun GuideInfoPanel(
             }
             if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
             delay(lookupDelay)
-            // Your poster service's poster; the guide's own image only if it has none.
-            value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() }
+            // Your poster service's poster; the guide's own image only if it has none (never for a game: its card
+            // or the channel's logo stands there).
+            value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() && !com.nuvio.tv.livetv.data.LiveTvPosterResolver.isSports(ch, p) }
         }
         found
     } else null
@@ -2342,6 +2346,9 @@ private fun GuideInfoPanel(
             horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
         ) {
             if (BarPart.POSTER !in hid) {
+                // A game: its card in the design picked in Sports settings, in the poster's place.
+                val game = if (!settings.showPosters) null
+                else com.nuvio.tv.livetv.home.rememberGameOn(ch?.key, p) { shown -> if (ch != null) vm.details(ch.key, shown) else shown }
                 // ---- poster (2:3), or the channel's logo, nearly as wide as the box
                 val logoH = if (small) 46.dp else 83.dp
                 Box(
@@ -2350,7 +2357,8 @@ private fun GuideInfoPanel(
                     contentAlignment = Alignment.Center,
                 ) {
                     val shown = poster
-                    if (!shown.isNullOrBlank()) {
+                    if (game != null) com.nuvio.tv.livetv.home.GamePosterCard(game, Modifier.fillMaxSize(), aired = p != null && p.stopMs <= now)
+                    else if (!shown.isNullOrBlank()) {
                         com.nuvio.tv.livetv.ui.LivePosterImage(shown, Modifier.fillMaxSize()) {
                             if (ch != null) MuiLogo(ch.logo, logoH, wide = INFO_LOGO_WIDE, name = ch.name)
                         }
@@ -2734,6 +2742,8 @@ private fun Modifier.guideEdgeFade(
     val canScroll by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollForward } }
     val more = bottom && canScroll
     val strip = muiFadePx()
+    // Rows here are low: the full strip would reach into the title of the row cut off at the bottom.
+    val low = muiFadePx(small = true)
     if (!right && !more) return this
     return this
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -2749,7 +2759,7 @@ private fun Modifier.guideEdgeFade(
             }
             if (more) {
                 // Only the row cut off by the bottom edge fades, never a whole one (it can be the row you are on).
-                val h = strip.coerceAtMost(state.cutOffRowPx().toFloat())
+                val h = low.coerceAtMost(state.cutOffRowPx().toFloat())
                 if (h > 0f) drawRect(
                     androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - h, endY = size.height),
                     topLeft = Offset(0f, size.height - h), size = Size(size.width, h),
