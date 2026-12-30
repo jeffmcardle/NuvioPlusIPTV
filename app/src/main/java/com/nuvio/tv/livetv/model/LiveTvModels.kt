@@ -419,7 +419,9 @@ data class EpgProgram(
     /** Provider title preferred in the English event guide, including a usable untagged alternate. */
     val englishTitle: String? = null,
     /** XMLTV language tags or the offered titles' text ruled out every title for the English guide. */
-    val onlyNonEnglishTitles: Boolean = false
+    val onlyNonEnglishTitles: Boolean = false,
+    /** Who plays, for sport whose title doesn't say ([matchupOf]). Set on the guide's short listings, which have no description. */
+    val matchup: String? = null
 ) {
     fun isLive(nowMs: Long): Boolean = nowMs in startMs until stopMs
     fun progress(nowMs: Long): Float {

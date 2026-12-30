@@ -105,6 +105,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -340,9 +342,10 @@ internal fun MuiLiveTvScreen(
     // (a highlight, which is not in the list). The list itself keeps `playing` (null for a video).
     val playerChannel = playing ?: vm.playback.playingChannel
     var previewRect by remember { mutableStateOf<Rect?>(null) }
-    // Each tab reports its own video box (Channels: the preview; Guide: the info panel's box).
+    // The Channels tab reports its video box. In the guide the picture is in the corner of the screen.
     LaunchedEffect(tab) { previewRect = null }
     var rootPos by remember { mutableStateOf(Offset.Zero) }
+    val backdropPage = remember { BackdropPage() }
     val toolsFocus = remember { FocusRequester() }
     val focusScope = rememberCoroutineScope()
     fun restoreFocus(requester: FocusRequester?) {
@@ -513,7 +516,10 @@ internal fun MuiLiveTvScreen(
     MuiScale(designWidthDp = 1280f) {
     // Guide display > Background color: "Auto" keeps the new look's flat background; any other choice paints that backdrop.
     androidx.compose.runtime.SideEffect { Mui.backdrop = settings.guideBackdrop }
-    val backdrop = if (full) Modifier.background(Color.Black) else Modifier.muiScreenBackground()
+    // The guide has its own blue page, whatever background is picked; the Channels tab follows the setting.
+    val skyCoat = remember(backdropPage) { PageCoat(null, Color.Black, backdropPage, sky = true) }
+    val sky = remember(skyCoat) { Modifier.pageCoat(skyCoat) { 1f } }
+    val backdrop = if (full) Modifier.background(Color.Black) else if (tab == 1) sky else Modifier.muiScreenBackground()
     val noPrevious = stringResource(R.string.remote_no_previous_channel)
     val overlayOpen = channelMenu != null || groupMenu != null || pinFor != null || toolsOpen || displayOpen || searchOpen ||
         pastShowsFor != null || guideShowMenu != null || guideProgramInfo != null || guideFixMatch != null ||
@@ -542,7 +548,7 @@ internal fun MuiLiveTvScreen(
     }
     LaunchedEffect(full, windowFocused) { lastKeyAt = System.currentTimeMillis() }
     Box(
-        Modifier.fillMaxSize().muiKeySound().then(backdrop).onGloballyPositioned { rootPos = it.positionInWindow() }
+        Modifier.fillMaxSize().muiKeySound().then(backdrop).onGloballyPositioned { rootPos = it.positionInWindow(); backdropPage.place = it }
             .onPreviewKeyEvent { e ->
                 lastKeyAt = System.currentTimeMillis()
                 if (full || overlayOpen) return@onPreviewKeyEvent false
@@ -671,8 +677,12 @@ internal fun MuiLiveTvScreen(
             val r = previewRect
             // Inside MuiScale a dp is bigger or smaller than a real one: size the video from the scaled density.
             val sd = LocalDensity.current
+            val corner = !full && tab == 1 && settings.showPreview
             val videoModifier = when {
                 full -> Modifier.fillMaxSize()
+                // Behind the guide, whose toolbar, info panel and times lie over its faded edges.
+                corner -> Modifier.align(Alignment.TopEnd).zIndex(-1f)
+                    .size(guidePictureHeight(settings.smallHeader) * (16f / 9f), guidePictureHeight(settings.smallHeader))
                 // From the left edge in every language, as the box was measured: in Arabic and Hebrew the video started from
                 // the right edge and landed beside its box.
                 settings.showPreview && r != null -> Modifier
@@ -683,14 +693,16 @@ internal fun MuiLiveTvScreen(
                 else -> Modifier.size(1.dp)
             }
             // A recording/replay in full screen: a fresh surface (see archiveSurface).
+            val channelChanging = rememberChannelChanging(vm.playback)
+            Box(videoModifier) {
             androidx.compose.runtime.key(full && archiveSurface) { LivePlayerSurface(
                 player = vm.playback.player,
                 subtitleAppearance = settings.subtitleAppearance,
-                channelChanging = rememberChannelChanging(vm.playback),
+                channelChanging = channelChanging,
                 useSurfaceView = true,
-                modifier = videoModifier,
+                modifier = Modifier.fillMaxSize(),
                 // The mini player has rounded corners like the panel around it; full screen is square.
-                cornerRadiusPx = if (!full && settings.showPreview && r != null) with(sd) { 14.dp.toPx() } else 0f,
+                cornerRadiusPx = if (!full && !corner && settings.showPreview && r != null) with(sd) { 14.dp.toPx() } else 0f,
                 onAttached = {
                     vm.playback.onSurfaceAttached()
                     if (full && archiveSurface) archiveAttached?.complete(Unit)
@@ -698,6 +710,13 @@ internal fun MuiLiveTvScreen(
                 aspectMode = if (full) aspectModeOf(settings.aspectMode) else null,
                 pictureShape = com.nuvio.tv.livetv.player.PictureShape.of(pb.channelKey?.let { shapes[it] }),
             ) }
+            if (corner) GuidePictureFade(skyCoat, hidden = pb.channelKey == null || channelChanging)
+            val shown = if (origin != null) playerChannel else playing
+            if (corner && shown != null && !settings.smallHeader) Box(
+                Modifier.align(Alignment.TopEnd).padding(top = GUIDE_TOP, end = MuiMargin).clip(RoundedCornerShape(50)).background(Color(0x99000000))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) { MuiText("${shown.number} ${shown.name} · " + stringResource(R.string.mpb_playing), size = 12, weight = FontWeight.SemiBold) }
+            }
             // Full screen: channels, catch-up, recordings, highlights and trailers all get the Modern play bar
             // (with every feature of the full player), drawn at real size times Interface size rather than
             // this screen's own scale.
@@ -1207,14 +1226,11 @@ private fun MuiBrowse(
     val guideDate = guideEpochDay?.let { if (it == GUIDE_TODAY) today else LocalDate.ofEpochDay(it) }?.coerceIn(firstGuideDate, lastGuideDate)
     // Guide preview sizing contributed by ghbarker (2026) for Nuvio + IPTV.
     // https://github.com/homelessbrian/NuvioPlusIPTV/pull/383
-    // The preview and the toolbar share the same end column. Without artwork the
-    // picture can use the full bar and its gap, even in the smaller header.
+    // The picture sits in the corner of the screen, behind this page. The toolbar and the info panel stop where it has
+    // begun to show: they may lie over the start of its fade.
     val guide = tab == 1
-    val panelHeight = if (settings.smallHeader) 104.dp else 156.dp
-    val previewWidth = if (guide && settings.showPreview) {
-        (panelHeight + MuiTopBarRowHeight + 23.dp + guidePreviewDrop(LocalLayoutDirection.current, settings.smallHeader)) * (16f / 9f)
-    } else 0.dp
-    val endInset = if (previewWidth > 0.dp) previewWidth + 20.dp else 0.dp
+    val previewRoom = if (guide && settings.showPreview) guidePictureHeight(settings.smallHeader) * (16f / 9f) * 0.86f - MuiMargin else 0.dp
+    val endInset = if (previewRoom > 0.dp) previewRoom + 20.dp else 0.dp
     // Design frame: the same margin on both sides (and the bottom), so Channels and Guide line up; the pills sit 27
     // from the top. Only the guide's shows run on to the right and bottom edges of the screen, like the rows in Sports:
     // stopping short of them, the empty strip after the fade made the fade look more than twice as wide. (The guide runs
@@ -1222,7 +1238,7 @@ private fun MuiBrowse(
     // exactly and has no fade, so it keeps its small gap at the bottom.
     val guideToEdge = guide && com.nuvio.tv.livetv.model.GuideRowCounts.normalize(settings.guideRows) == com.nuvio.tv.livetv.model.GuideRowCounts.AUTO
     Column(
-        Modifier.fillMaxSize().muiTopBarInset(reserveNavPill, 27.dp, 50.dp)
+        Modifier.fillMaxSize().muiTopBarInset(reserveNavPill, GUIDE_TOP, MuiTopBarRowHeight)
             .absolutePadding(left = MuiMargin, right = if (guide) 0.dp else MuiMargin, bottom = if (guideToEdge) 0.dp else if (guide) 4.dp else MuiMargin)
             .onFocusChanged { browseHasFocus = it.hasFocus }
             .muiHoldLeftStopsAtEdge(),
@@ -1263,7 +1279,7 @@ private fun MuiBrowse(
                     val guideFilters = vm.guideFilters.collectAsStateWithLifecycle().value
                     val compact = maxWidth < if (guideFilters.active) 395.dp else 205.dp
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        MuiBarClock(if (compact) formatClock(now, use24h) else clock)
+                        MuiBarClock(if (compact) formatClock(now, use24h) else clock, color = GuideDim)
                         if (guideFilters.active) {
                             val coverage by vm.guideFilterCoverage.collectAsStateWithLifecycle()
                             val status = com.nuvio.tv.livetv.ui.guideListingFilterStatus(guideFilters, coverage)
@@ -1279,7 +1295,7 @@ private fun MuiBrowse(
                 }
             } else MuiBarClock(clock)
         }
-        Spacer(Modifier.height(if (tab == 1) 8.dp else 29.dp))
+        Spacer(Modifier.height(if (tab == 1) GUIDE_BAR_GAP else 29.dp))
 
         if (tab == 1) {
             val loadingChannels = if (ui.channels.isEmpty()) {
@@ -1295,7 +1311,7 @@ private fun MuiBrowse(
                 groupId = ui.selectedGroupId,
                 onWatch = onWatch, onWatchArchive = onWatchArchive, onChannelMenu = onChannelMenu,
                 pickedDate = guideDate,
-                onPreviewRect = onPreviewRect, playing = playing, previewWidth = previewWidth,
+                previewRoom = previewRoom,
                 groups = groups,
                 onPickLocked = onPickGroup,
                 onGroupMenu = onGroupMenu,
@@ -1696,6 +1712,29 @@ private fun previewTimesWidth(): androidx.compose.ui.unit.Dp {
         )
         // The tag's own padding (9 on each side), and a gap before the titles.
         (with(density) { text.toDp() } + 18.dp + 10.dp).coerceIn(75.dp, 150.dp)
+    }
+}
+
+/**
+ * Fades the picture in the guide's corner into the page at its bottom and its inner side. A video surface can't be made
+ * see-through itself, so the page's own background is painted over it, once. [hidden]: all of it, with nothing to show.
+ */
+@Composable
+private fun GuidePictureFade(coat: PageCoat, hidden: Boolean) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // A new shape is a new picture: the one kept is painted for the values it was made with.
+    androidx.compose.runtime.key(hidden, rtl) {
+        Box(Modifier.fillMaxSize().pageCoatShape(coat) {
+            if (hidden) drawRect(Color.Black)
+            else {
+                val side = arrayOf(0f to Color.Black, 0.45f to Color.Transparent)
+                drawRect(
+                    if (rtl) Brush.horizontalGradient(*side, startX = size.width, endX = 0f)
+                    else Brush.horizontalGradient(*side)
+                )
+                drawRect(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black))
+            }
+        })
     }
 }
 

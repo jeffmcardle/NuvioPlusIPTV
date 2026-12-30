@@ -313,9 +313,14 @@ internal fun Modifier.muiScreenBackground(): Modifier {
  * theme's flat colour, and what they fade out (hero pictures, card rows) fades to exactly what is behind it.
  * [page] is where the whole page sits. Not provided on Home itself, which keeps the theme's flat colour.
  */
-internal class PageCoat(private val tint: Color?, private val flat: Color, private val page: BackdropPage) {
+internal class PageCoat(
+    private val tint: Color?, private val flat: Color, private val page: BackdropPage,
+    /** The guide's own blue page ([GuideSky]) instead of the picked background. */
+    private val sky: Boolean = false,
+) {
     /** Paints the whole page's background, for a page this big. See [BackdropCoat.paint] for the flag. */
     fun painter(whole: Size): DrawScope.(Boolean) -> Unit {
+        if (sky) return GuideSky(whole).let { s -> { within -> s.paint(this, within) } }
         val coat = tint?.let { BackdropCoat(it, whole) }
         return { within ->
             if (coat != null) coat.paint(this, within)
@@ -521,8 +526,8 @@ internal val MuiTopBarClockGap = 18.dp
 
 /** The top-bar clock, the same on every page. */
 @Composable
-internal fun MuiBarClock(text: String, modifier: Modifier = Modifier) {
-    MuiText(text, size = 15, weight = FontWeight.SemiBold, color = Mui.Dim, modifier = modifier)
+internal fun MuiBarClock(text: String, modifier: Modifier = Modifier, color: Color = Mui.Dim) {
+    MuiText(text, size = 15, weight = FontWeight.SemiBold, color = color, modifier = modifier)
 }
 
 /**

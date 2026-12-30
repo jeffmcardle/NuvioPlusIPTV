@@ -491,7 +491,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                     checkpoint?.invoke()
                     val part = unread.subList(firstIndex, minOf(firstIndex + 60, unread.size))
                     val query = part.joinToString(" UNION ALL ") {
-                        "SELECT * FROM (SELECT $LIGHT_COLUMNS FROM listings WHERE gid = ? AND start >= ? AND stop > ? ORDER BY start LIMIT 2)"
+                        "SELECT * FROM (SELECT $NOW_NEXT_COLUMNS FROM listings WHERE gid = ? AND start >= ? AND stop > ? ORDER BY start LIMIT 2)"
                     }
                     val args = part.flatMap { listOf(it.toString(), (from - MAX_SHOW_MS - 3 * HOUR_MS).toString(), from.toString()) }.toTypedArray()
                     val lists = HashMap<Long, ArrayList<EpgProgram>>()
@@ -504,7 +504,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                         // provider archive containing overlapping rows.
                         val rows = if (first.size == 2 && first[1].startMs < first[0].stopMs) {
                             val next = readableDatabase.rawQuery(
-                                "SELECT $LIGHT_COLUMNS FROM listings WHERE gid = ? AND start >= ? AND stop > ? ORDER BY start LIMIT 1",
+                                "SELECT $NOW_NEXT_COLUMNS FROM listings WHERE gid = ? AND start >= ? AND stop > ? ORDER BY start LIMIT 1",
                                 arrayOf(gid.toString(), (first[0].stopMs - group.shiftMs).toString(), from.toString())
                             ).use { c -> if (c.moveToFirst()) lightProgram(c, group.shiftMs, identities) else null }
                             listOfNotNull(first[0], next)
@@ -662,7 +662,10 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         providerProgramId = if (c.isNull(6)) null else c.getString(6),
         providerSourceIdentity = if (c.isNull(7)) null else identities.share(c.getString(7)),
         englishTitle = c.englishTitle(8),
-        onlyNonEnglishTitles = c.getInt(9) != 0
+        onlyNonEnglishTitles = c.getInt(9) != 0,
+        // The description is only taken out of the row for sport: this runs for every channel's now and next.
+        matchup = if (c.isNull(11) || !com.nuvio.tv.livetv.model.isSportListing(c.getString(3), c.getString(10))) null
+            else com.nuvio.tv.livetv.model.matchupOf(c.getString(3), c.getString(11), c.getString(10))
     )
 
     // The empty string reuses the primary title (column 3) when it was explicitly tagged English.
@@ -2072,7 +2075,11 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
 /** Longest single listing assumed when reading a time window (longer ones are very rare). */
 private const val HOUR_MS = 60L * 60 * 1000
 private const val MAX_SHOW_MS = 6 * HOUR_MS
-private const val LIGHT_COLUMNS = "gid, start, stop, title, ep, icon, provider_id, provider_source, english_title, only_non_english"
+private const val LIGHT_BASE = "gid, start, stop, title, ep, icon, provider_id, provider_source, english_title, only_non_english, cat AS sport_cat"
+/** The last one only for what may be sport: the start of its description, to find who plays. */
+private val LIGHT_COLUMNS = "$LIGHT_BASE, CASE WHEN ${com.nuvio.tv.livetv.model.MAYBE_SPORT_SQL} THEN substr(descr, 1, 1000) END AS sport_descr"
+/** The same without the sport check, for a query that repeats this dozens of times over but reads two shows a channel. */
+private const val NOW_NEXT_COLUMNS = "$LIGHT_BASE, substr(descr, 1, 1000) AS sport_descr"
 private const val FULL_COLUMNS = "gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source, english_title, only_non_english"
 
 /** Sports shows written to their table at a time (see [EpgDatabase.SportsRowsWriter]). */
