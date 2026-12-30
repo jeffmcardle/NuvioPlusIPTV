@@ -1,6 +1,7 @@
 package com.nuvio.tv.livetv.ui
 
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.MainDispatcherRule
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.livetv.data.LiveTvChannelStore
@@ -27,6 +28,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -51,7 +53,7 @@ class AssignEpgClosingTest {
             saved.complete(Unit)
             runCurrent()
             verify(exactly = 1) { h.repository.applyEpgChanges(mapOf(h.channel.key to EpgAssignment("guide", "station"))) }
-        } finally { h.store.clear() }
+        } finally { h.close() }
     }
 
     private fun TestScope.until(condition: () -> Boolean) {
@@ -124,6 +126,16 @@ class AssignEpgClosingTest {
             viewModel = LiveTvViewModel(repository, prefs, playback, LiveTvSession(repository, prefs), channels, mockk(relaxed = true),
                 mockk(relaxed = true), layout, mockk(relaxed = true), recorder, scheduler, mockk(relaxed = true), sports, mockk(relaxed = true), mockk(relaxed = true))
             store.put("recording", viewModel)
+        }
+
+        /**
+         * Closes the view model and waits for its background work. Clearing only asks that work to stop: what was still
+         * running came back to the main dispatcher after the test had taken it away, and failed whichever test ran next.
+         */
+        suspend fun close() {
+            val work = viewModel.viewModelScope.coroutineContext.job
+            store.clear()
+            work.join()
         }
     }
 }
