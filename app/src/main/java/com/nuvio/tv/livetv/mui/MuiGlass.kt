@@ -3,6 +3,8 @@ package com.nuvio.tv.livetv.mui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -33,6 +35,22 @@ internal object MuiGlass {
     const val CHANNEL_ON_ROW = 2.5f
     const val PAST = 0.5f
     const val EMPTY = 0.6f
+}
+
+/**
+ * The guide's page: blue across the top, dark by the time it reaches the channels, so their tiles look the way they do
+ * in the guide over the picture.
+ */
+internal class GuideSky(private val page: Size) {
+    private val sky = Brush.verticalGradient(
+        0f to Color(0xFF17328F), 0.28f to Color(0xFF0E1F5C), 0.55f to Color(0xFF070C1C), 1f to Color(0xFF040506),
+        startY = 0f, endY = page.height.coerceAtLeast(1f),
+    )
+
+    /** [within]: only where something is drawn already, as [BackdropCoat.paint]. */
+    fun paint(on: DrawScope, within: Boolean) = with(on) {
+        drawRect(sky, size = page, blendMode = if (within) BlendMode.SrcIn else BlendMode.SrcOver)
+    }
 }
 
 /**

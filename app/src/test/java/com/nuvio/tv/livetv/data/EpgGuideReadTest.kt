@@ -74,4 +74,20 @@ class EpgGuideReadTest {
         database.scanListingsGrouped(0, 3000, 0) { _, _, _, title, _, _ -> seen += title }
         assertEquals(listOf("Darts"), seen)
     }
+
+    @Test fun `the guide's short listings say who plays`() {
+        val db = database.writableDatabase
+        db.execSQL("INSERT INTO chan (ch, gid, sh) VALUES ('a', 1, 0)")
+        fun add(start: Long, title: String, descr: String?, cat: String?) =
+            db.execSQL("INSERT INTO listings (gid, start, stop, title, descr, cat) VALUES (1, ?, ?, ?, ?, ?)", arrayOf<Any?>(start, start + hour, title, descr, cat))
+        add(begin, "NFL Football", "\u2063Bengals at Steelers\nFrom Pittsburgh.", null)
+        add(begin + hour, "Tonight's Game", "Reds at Cubs. From Wrigley.", "Baseball")
+        add(begin + 2 * hour, "Judge Judy", "Smith v Jones.", "Reality")
+        val shows = database.range(begin, begin + 3 * hour, light = true)["a"].orEmpty()
+        assertEquals(listOf("Bengals at Steelers", "Reds at Cubs", null), shows.map { it.matchup })
+        assertEquals(listOf(null, null, null), shows.map { it.description })
+        // These read the same columns their own way.
+        assertEquals(listOf("Bengals at Steelers", "Reds at Cubs"), database.nowNext(begin + 1)["a"]?.map { it.matchup })
+        assertEquals("Bengals at Steelers", database.currentProgramsAt(begin + 1, listOf("a"))["a"]?.matchup)
+    }
 }
