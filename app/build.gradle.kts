@@ -322,6 +322,13 @@ android {
             applicationIdSuffix = ".debug"
             matchingFallbacks += "release"
         }
+        // Live TV fork: quick test installs. Benchmark without shrinking, armeabi-v7a only (see androidComponents).
+        create("fast") {
+            initWith(buildTypes.getByName("benchmark"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += "release"
+        }
     }
 
     splits {
@@ -474,10 +481,16 @@ androidComponents {
         val testBuild = (findProperty("livetvTestBuild") as String?)?.toBoolean() == true
         if (!isPlaystore) variant.applicationId.set(if (testBuild) "com.nuvio.livetv.test" else "com.nuvio.livetv")
     }
+    // Live TV fork: the ABI split is shared by every build type, so fast switches off the APKs it doesn't need here.
+    onVariants(selector().withBuildType("fast")) { variant ->
+        variant.outputs.forEach { output ->
+            output.enabled.set(output.filters.any { it.identifier == "armeabi-v7a" })
+        }
+    }
     // Only the full flavor ships the in-app updater.
     onVariants(selector().withFlavor("distribution" to "full")) { variant ->
         // AGP makes no ART profile for debuggable variants, and ART ignores .dm files for them anyway.
-        if (variant.debuggable) return@onVariants
+        if (variant.debuggable || variant.buildType == "fast") return@onVariants
         val variantName = variant.name.replaceFirstChar { it.uppercase() }
         val embedTask = tasks.register<EmbedUpdateDexMetadataTask>("embed${variantName}UpdateDexMetadata") {
             dexMetadataDirectory.from(provider {
@@ -489,6 +502,9 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(embedTask, EmbedUpdateDexMetadataTask::outputDirectory)
     }
 }
+
+// Live TV fork: lint checks add minutes to every build, so fast skips them. Benchmark and release still run them.
+tasks.named { it.startsWith("lintVital") && it.endsWith("Fast") }.configureEach { enabled = false }
 
 afterEvaluate {
     tasks.withType<L8DexDesugarLibTask>().configureEach {
@@ -544,7 +560,7 @@ sentry {
     sentryAuthToken?.let(authToken::set)
     sentryOrg?.let(org::set)
     sentryProject?.let(projectName::set)
-    ignoredBuildTypes.set(setOf("debug"))
+    ignoredBuildTypes.set(setOf("debug", "fast"))
     autoInstallation {
         enabled.set(false)
     }
