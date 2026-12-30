@@ -500,7 +500,7 @@ fun PlayerScreen(
             RemoteAction.PAUSE -> { viewModel.setRemotePaused(true); true }
             RemoteAction.SEEK_BACK, RemoteAction.SEEK_FORWARD -> {
                 if (uiState.isLive) unavailable()
-                else viewModel.onEvent(PlayerEvent.OnSeekBy(if (action == RemoteAction.SEEK_FORWARD) 10_000L else -10_000L))
+                else viewModel.onEvent(PlayerEvent.OnSeekBy(PlayerScrubRates.skipMs(forward = action == RemoteAction.SEEK_FORWARD)))
                 true
             }
             RemoteAction.NEXT_CHAPTER, RemoteAction.PREVIOUS_CHAPTER -> {
@@ -1024,7 +1024,7 @@ fun PlayerScreen(
                             if (!uiState.showControls && !overlayButtonsCoexist) {
                                 val isLeft =
                                     keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                val deltaMs = PlayerScrubRates.deltaMsForKeyRepeat(
+                                val deltaMs = PlayerScrubRates.skipMsForKeyRepeat(
                                     repeatCount = keyEvent.nativeKeyEvent.repeatCount,
                                     forward = !isLeft
                                 )
@@ -1103,7 +1103,7 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                             viewModel.onEvent(
                                 PlayerEvent.OnSeekBy(
-                                    PlayerScrubRates.deltaMsForKeyRepeat(
+                                    PlayerScrubRates.skipMsForKeyRepeat(
                                         repeatCount = keyEvent.nativeKeyEvent.repeatCount,
                                         forward = true
                                     )
@@ -1114,7 +1114,7 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
                             viewModel.onEvent(
                                 PlayerEvent.OnSeekBy(
-                                    PlayerScrubRates.deltaMsForKeyRepeat(
+                                    PlayerScrubRates.skipMsForKeyRepeat(
                                         repeatCount = keyEvent.nativeKeyEvent.repeatCount,
                                         forward = false
                                     )

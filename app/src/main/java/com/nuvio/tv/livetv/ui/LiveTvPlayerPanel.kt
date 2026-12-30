@@ -37,7 +37,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -77,7 +77,7 @@ internal enum class PanelMode { LIVE, CATCHUP, SHIFT }
 
 /**
  * The panel's controls, in the order the highlight moves through them. The bar itself only has
- * the timeline, back 30, play/pause, forward 30 and the gear; the rest are kept for the keys
+ * the timeline, back 10, play/pause, forward 30 and the gear; the rest are kept for the keys
  * that still name them, and live in the gear panel.
  */
 internal enum class PanelControl { TIMELINE, BACK, PLAY, FORWARD, LIVE, CC, AUDIO, SIZE, SLEEP, GAME, PIN, BELL, BACKUPS, SPORTS, MORE,
@@ -95,6 +95,8 @@ internal data class PanelTimeline(
     val liveMs: Long? = null,
     /** The recorded stretch ends here (pause and rewind; in catch-up, how far is saved or loaded), or null. */
     val recordedUntilMs: Long? = null,
+    /** Where the recorded stretch begins, when that's not the start of the line (a recording begun mid-show), or null. */
+    val recordedFromMs: Long? = null,
     val leftLabel: String,
     val rightLabel: String,
     val status: String,
@@ -102,6 +104,19 @@ internal data class PanelTimeline(
     /** Commercial breaks found in a recording (start to end, same clock as the rest), marked on the bar. */
     val breaks: List<Pair<Long, Long>> = emptyList()
 )
+
+/**
+ * The whole show a running recording is of, start to end, for the seek line: its guide times, wider
+ * when the recording's own window (extra time before or after) is. [savedFromMs] to [savedToMs] is
+ * what's recorded so far, which always fits inside.
+ */
+internal fun wholeShowSpan(rec: com.nuvio.tv.livetv.record.LiveTvRecording, savedFromMs: Long, savedToMs: Long): LongRange {
+    val showStart = rec.programStartMs.takeIf { it > 0L } ?: savedFromMs
+    // A catch-up download stops when it's all here, so its stop time says nothing about the length.
+    val end = if (rec.fromCatchup) maxOf(rec.programStopMs, savedFromMs + (rec.expectedSec * 1000).toLong())
+        else maxOf(rec.programStopMs, rec.stopAtMs)
+    return minOf(showStart, savedFromMs)..maxOf(end, savedToMs)
+}
 
 /** The parts of the bar you can switch off (⚙ → Play bar layout). Saved by these names. */
 internal object BarPart {
@@ -153,12 +168,12 @@ internal object BarPart {
     fun join(set: Set<String>): String = set.sorted().joinToString(",")
 }
 
-/** Which controls the bar offers: back 30 / forward 30 only where you can skip, and the gear. */
+/** Which controls the bar offers: back 10 / forward 30 only where you can skip, and the gear. */
 internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, bell: Boolean = false, pin: Boolean = false, backups: Boolean = false, sports: Boolean = false, game: Boolean = false, recording: Boolean = false, video: Boolean = false, quality: Boolean = false, play: Boolean = true): List<PanelControl> = buildList {
     // Switched off in Play bar layout: gone only while live and playing, so a paused channel can always be resumed.
     val showPlay = play || paused || recording || mode != PanelMode.LIVE
     // Modern Interface: Up to seek whenever the buffer can be moved through, a Go live button while behind
-    // live, and no 30-second skip buttons; the rest of the bar is the same as the classic one.
+    // live, and no skip buttons; the rest of the bar is the same as the classic one.
     if (ModernLook.on && video) {
         // A highlight or trailer: no channel buttons; its language and picture quality.
         if (canSkip) add(PanelControl.TIMELINE)
@@ -237,7 +252,7 @@ internal fun Modifier.glass(
 
 /**
  * The full-screen player's bar: a floating glass card at the bottom. Poster (or the channel's
- * logo), the channel line with its tags, the title, the description, then ⟲30 · ⏯ · 30⟳, the
+ * logo), the channel line with its tags, the title, the description, then ⟲10 · ⏯ · 30⟳, the
  * progress bar and ⚙ on one line; the clock and what's next on the right.
  *  - compact ([full] = false): changing channels and channel surfing (no buttons);
  *  - full (OK, or paused): the buttons too, and the Recent row underneath.
@@ -468,7 +483,7 @@ internal fun LiveTvPlayerPanel(
                                 listOf(PanelControl.BACK, PanelControl.PLAY, PanelControl.FORWARD).filter { it in controls }.forEach { c ->
                                     RoundButton(
                                         icon = when (c) {
-                                            PanelControl.BACK -> Icons.Default.Replay30
+                                            PanelControl.BACK -> Icons.Default.Replay10
                                             PanelControl.FORWARD -> Icons.Default.Forward30
                                             else -> if (paused) Icons.Default.PlayArrow else Icons.Default.Pause
                                         },
@@ -642,10 +657,11 @@ private fun GlassTimeline(t: PanelTimeline, grabbed: Boolean, hint: Boolean = fa
                 )
             }
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.18f)))
+            val from = w * frac(t.recordedFromMs ?: t.startMs)
             t.recordedUntilMs?.let { r ->
-                Box(Modifier.align(Alignment.CenterStart).width(w * frac(r)).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.36f)))
+                Box(Modifier.align(Alignment.CenterStart).offset(x = from).width((w * frac(r) - from).coerceAtLeast(0.dp)).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.36f)))
             }
-            Box(Modifier.align(Alignment.CenterStart).width(w * frac(t.positionMs)).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
+            Box(Modifier.align(Alignment.CenterStart).offset(x = from).width((w * frac(t.positionMs) - from).coerceAtLeast(0.dp)).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
             // Commercial breaks, over the played part too, so you can see what's coming and what you skipped.
             t.breaks.forEach { (from, to) ->
                 val x = w * frac(from)
@@ -668,6 +684,7 @@ private fun GlassTimeline(t: PanelTimeline, grabbed: Boolean, hint: Boolean = fa
             // Seek thumbnails (recordings, sports replays), or why there are none, while seeking.
             com.nuvio.tv.livetv.thumbs.LiveTvTimelineThumb(
                 startMs = t.startMs, endMs = t.endMs, positionMs = t.positionMs, grabbed = grabbed,
+                recordedFromMs = t.recordedFromMs ?: t.startMs,
                 modifier = Modifier.align(Alignment.TopStart)
             )
         }

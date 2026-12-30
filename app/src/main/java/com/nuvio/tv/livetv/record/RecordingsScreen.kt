@@ -2169,6 +2169,7 @@ internal fun RecordedCard(
             else listOfNotNull(
                 shortDayLabel(context, rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs),
                 context.getString(R.string.iptv_dispatcharr_badge).takeIf { rec.remote != null },
+                context.getString(R.string.iptv_dispatcharr_processing).takeIf { rec.processing },
                 // Started but not finished: how much is left, instead of the full length.
                 resumeFraction?.takeIf { rec.durationSec > 0 && !watched }
                     ?.let { f -> context.getString(R.string.iptv_rec_minutes_left, (((1f - f) * rec.durationSec) / 60f).toInt().coerceAtLeast(1)) }
@@ -2238,6 +2239,7 @@ private fun RecordingInfoDialog(rec: LiveTvRecording, savedOn: String, playlist:
             rec.isRecording && rec.fromCatchup -> R.string.iptv_rec_catchup_saving_now
             rec.isRecording && rec.fromOtherTv -> R.string.iptv_rec_info_recording_other_tv
             rec.isRecording -> R.string.iptv_rec_info_recording_now
+            rec.processing -> R.string.iptv_dispatcharr_processing
             rec.fromCatchup -> R.string.iptv_rec_info_from_catchup
             rec.fromOtherTv -> R.string.iptv_rec_info_live_other_tv
             else -> R.string.iptv_rec_info_live

@@ -1568,6 +1568,7 @@
     <string name="iptv_sports_source_filter_addons">Add-ons</string>
 <string name="iptv_dispatcharr_api_key">Dispatcharr API key (optional, for its recordings)</string>
 <string name="iptv_dispatcharr_badge">Server</string>
+<string name="iptv_dispatcharr_processing">Processing</string>
 <string name="iptv_dispatcharr_interrupted">The server couldn\'t record all of it</string>
 <string name="iptv_dispatcharr_change_failed">Dispatcharr couldn\'t change \"%1$s\" (%2$s)</string>
 <string name="iptv_dispatcharr_key_refused">Dispatcharr refused the API key for %1$s. Check it in the playlist\'s settings.</string>

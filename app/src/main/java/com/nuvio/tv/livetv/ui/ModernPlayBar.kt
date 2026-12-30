@@ -526,10 +526,11 @@ private fun ModernSeekLine(
             val w = maxWidth
             val thin = 5.dp
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(thin).background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(3.dp)))
+            val from = w * frac(t.recordedFromMs ?: t.startMs)
             t.recordedUntilMs?.let { r ->
-                Box(Modifier.align(Alignment.CenterStart).width(w * frac(r)).height(thin).background(Color.White.copy(alpha = 0.30f), RoundedCornerShape(3.dp)))
+                Box(Modifier.align(Alignment.CenterStart).offset(x = from).width((w * frac(r) - from).coerceAtLeast(0.dp)).height(thin).background(Color.White.copy(alpha = 0.30f), RoundedCornerShape(3.dp)))
             }
-            Box(Modifier.align(Alignment.CenterStart).width(w * frac(t.positionMs)).height(thin).background(colors.TextPrimary.copy(alpha = 0.85f), RoundedCornerShape(3.dp)))
+            Box(Modifier.align(Alignment.CenterStart).offset(x = from).width((w * frac(t.positionMs) - from).coerceAtLeast(0.dp)).height(thin).background(colors.TextPrimary.copy(alpha = 0.85f), RoundedCornerShape(3.dp)))
             t.breaks.forEach { (from, to) ->
                 val x = w * frac(from)
                 Box(Modifier.align(Alignment.CenterStart).offset(x = x).width((w * frac(to) - x).coerceAtLeast(2.dp)).height(thin).background(colors.Secondary.copy(alpha = 0.9f)))
@@ -591,7 +592,7 @@ private fun ModernSeekLine(
                 val messages by com.nuvio.tv.livetv.thumbs.SeekThumbs.messages.collectAsState()
                 val owner = com.nuvio.tv.livetv.thumbs.SeekThumbs.Owner.LIVE
                 val origin = com.nuvio.tv.livetv.thumbs.SeekThumbs.origin(owner)
-                val thumbAt = if (origin != null) (t.positionMs - origin).coerceAtLeast(0L) else (t.positionMs - t.startMs).coerceAtLeast(0L)
+                val thumbAt = if (origin != null) (t.positionMs - origin).coerceAtLeast(0L) else (t.positionMs - (t.recordedFromMs ?: t.startMs)).coerceAtLeast(0L)
                 androidx.compose.runtime.LaunchedEffect(thumbAt, thumbSettings.enabled) {
                     if (!thumbSettings.enabled) return@LaunchedEffect
                     com.nuvio.tv.livetv.thumbs.SeekThumbs.want(owner, thumbAt)
@@ -659,6 +660,11 @@ private fun ModernSeekLine(
             }
         }
         Spacer(Modifier.width(10.dp))
+        // A running recording: the line goes on to the show's end, so say when that is.
+        if (t.recordedFromMs != null && t.liveMs != null) {
+            LiveText(t.rightLabel, size = 11.sp, color = colors.TextSecondary)
+            Spacer(Modifier.width(10.dp))
+        }
         when {
             grabbed -> LiveText(stringResource(R.string.mpb_seek_hint), size = 11.sp, color = colors.TextSecondary)
             behind -> LiveText(behindText, size = 11.sp, weight = FontWeight.SemiBold, color = colors.TextPrimary)

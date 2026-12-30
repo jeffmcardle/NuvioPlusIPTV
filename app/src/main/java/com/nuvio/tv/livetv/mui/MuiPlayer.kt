@@ -24,7 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -194,11 +194,11 @@ internal fun MuiPlayer(
         buildList {
             add(BarAction(barContext.getString(R.string.action_back), Icons.Filled.ChevronLeft, null, false) { onExit(true) })
             if (isVideo) {
-                // The transport (30 back, pause, 30 forward) sits right after Back on the left,
+                // The transport (10 back, pause, 30 forward) sits right after Back on the left,
                 // before Languages and Quality; only More is on the right.
-                add(BarAction(barContext.getString(R.string.iptv_code_back_30_seconds), Icons.Filled.Replay30, null, false) { vm.playback.seekBy(-30_000L) })
+                add(BarAction(barContext.getString(R.string.iptv_code_back_10_seconds), Icons.Filled.Replay10, null, false) { vm.playback.seekBy(com.nuvio.tv.ui.screens.player.PlayerScrubRates.skipMs(forward = false)) })
                 add(BarAction(barContext.getString(if (pb.isPlaying) R.string.mpb_pause else R.string.mpb_play), if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
-                add(BarAction(barContext.getString(R.string.iptv_code_forward_30_seconds), Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
+                add(BarAction(barContext.getString(R.string.iptv_code_forward_30_seconds), Icons.Filled.Forward30, null, false) { vm.playback.seekBy(com.nuvio.tv.ui.screens.player.PlayerScrubRates.skipMs(forward = true)) })
                 add(BarAction(audioLabel?.take(9) ?: barContext.getString(R.string.mui_languages), Icons.Filled.Headphones, null, true) {
                     if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
                 })
@@ -213,10 +213,10 @@ internal fun MuiPlayer(
                 if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
             })
             add(BarAction(barContext.getString(R.string.mui_guide), Icons.Filled.Layers, null, true, qualityBefore = true) { onGuide() })
-            // Transport: 30 seconds back / play or pause / 30 seconds forward.
-            add(BarAction(barContext.getString(R.string.iptv_code_back_30_seconds), Icons.Filled.Replay30, null, false, gapBefore = true) { vm.playback.seekBy(-30_000L) })
+            // Transport: 10 seconds back / play or pause / 30 seconds forward.
+            add(BarAction(barContext.getString(R.string.iptv_code_back_10_seconds), Icons.Filled.Replay10, null, false, gapBefore = true) { vm.playback.seekBy(com.nuvio.tv.ui.screens.player.PlayerScrubRates.skipMs(forward = false)) })
             add(BarAction(barContext.getString(if (pb.isPlaying) R.string.mpb_pause else R.string.mpb_play), if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
-            add(BarAction(barContext.getString(R.string.iptv_code_forward_30_seconds), Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
+            add(BarAction(barContext.getString(R.string.iptv_code_forward_30_seconds), Icons.Filled.Forward30, null, false) { vm.playback.seekBy(com.nuvio.tv.ui.screens.player.PlayerScrubRates.skipMs(forward = true)) })
             if (hasBackups) add(BarAction(barContext.getString(R.string.mui7_backups_title), Icons.Filled.SwapHoriz, null, false) { sheet = PlayerSheet.BACKUPS })
             add(BarAction(barContext.getString(R.string.mpb_remind), Icons.Filled.Notifications, null, false) {
                 val c = channel

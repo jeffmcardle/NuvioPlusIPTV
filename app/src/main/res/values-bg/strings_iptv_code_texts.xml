@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">Назад с 30 секунди</string>
+    <string name="iptv_code_back_10_seconds">Назад с 10 секунди</string>
     <string name="iptv_code_forward_30_seconds">Напред с 30 секунди</string>
     <string name="iptv_code_picture_quality">Качество на картината</string>
     <string name="iptv_code_reload_video">Презареди видеото</string>

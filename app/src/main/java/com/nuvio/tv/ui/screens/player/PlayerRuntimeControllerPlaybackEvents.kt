@@ -1859,11 +1859,11 @@ fun PlayerRuntimeController.onEvent(
         }
         PlayerEvent.OnSeekForward -> {
             if (_playbackTimeline.value.isLive) return
-            onEvent(PlayerEvent.OnSeekBy(deltaMs = PlayerScrubRates.STEP_SHORT_MS))
+            onEvent(PlayerEvent.OnSeekBy(deltaMs = PlayerScrubRates.SKIP_FORWARD_MS))
         }
         PlayerEvent.OnSeekBackward -> {
             if (_playbackTimeline.value.isLive) return
-            onEvent(PlayerEvent.OnSeekBy(deltaMs = -PlayerScrubRates.STEP_SHORT_MS))
+            onEvent(PlayerEvent.OnSeekBy(deltaMs = -PlayerScrubRates.SKIP_BACK_MS))
         }
         is PlayerEvent.OnSeekBy -> {
             if (_playbackTimeline.value.isLive) return

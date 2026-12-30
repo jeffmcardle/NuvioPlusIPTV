@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">Retroceder 30 segundos</string>
+    <string name="iptv_code_back_10_seconds">Retroceder 10 segundos</string>
     <string name="iptv_code_forward_30_seconds">Avanzar 30 segundos</string>
     <string name="iptv_code_picture_quality">Calidad de imagen</string>
     <string name="iptv_code_reload_video">Recargar vídeo</string>

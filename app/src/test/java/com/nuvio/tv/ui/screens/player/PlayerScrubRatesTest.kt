@@ -27,4 +27,13 @@ class PlayerScrubRatesTest {
     fun stepMsForKeyRepeat_clampsNegativeRepeatCount() {
         assertEquals(PlayerScrubRates.STEP_SHORT_MS, PlayerScrubRates.stepMsForKeyRepeat(-1))
     }
+
+    @Test
+    fun skips_are30AheadAnd10Back_untilTheHoldIsFaster() {
+        assertEquals(30_000L, PlayerScrubRates.skipMsForKeyRepeat(0, forward = true))
+        assertEquals(-10_000L, PlayerScrubRates.skipMsForKeyRepeat(0, forward = false))
+        assertEquals(30_000L, PlayerScrubRates.skipMsForKeyRepeat(3, forward = true))
+        assertEquals(-20_000L, PlayerScrubRates.skipMsForKeyRepeat(3, forward = false))
+        assertEquals(60_000L, PlayerScrubRates.skipMsForKeyRepeat(15, forward = true))
+    }
 }

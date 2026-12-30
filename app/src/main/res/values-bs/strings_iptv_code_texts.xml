@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">Nazad 30 sekundi</string>
+    <string name="iptv_code_back_10_seconds">Nazad 10 sekundi</string>
     <string name="iptv_code_forward_30_seconds">Naprijed 30 sekundi</string>
     <string name="iptv_code_picture_quality">Kvalitet slike</string>
     <string name="iptv_code_reload_video">Ponovo učitaj video</string>

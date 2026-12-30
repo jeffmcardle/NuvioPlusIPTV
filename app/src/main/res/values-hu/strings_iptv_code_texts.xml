@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">Vissza 30 másodperc</string>
+    <string name="iptv_code_back_10_seconds">Vissza 10 másodperc</string>
     <string name="iptv_code_forward_30_seconds">Előre 30 másodperc</string>
     <string name="iptv_code_picture_quality">Képminőség</string>
     <string name="iptv_code_reload_video">Videó újratöltése</string>

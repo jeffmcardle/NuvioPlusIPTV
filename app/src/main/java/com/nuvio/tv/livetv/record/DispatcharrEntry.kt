@@ -37,7 +37,14 @@ internal data class DispatcharrEntry(
     val commercials: String? = null,
 ) {
     val scheduled: Boolean get() = status.isEmpty() || status == "scheduled"
+    /** By the server's word, which it keeps to until the finished file is made: see [processing]. */
     val recording: Boolean get() = status == "recording" && !fileReady
+    /**
+     * Over, but the server is still making the finished file from its pieces (they play meanwhile).
+     * It has no status for this: one that ran to its end still says "recording", so its booked end tells.
+     */
+    val processing: Boolean get() = !fileReady && hasLink && !remuxFailed &&
+        ((status == "recording" && readAtMs >= stopMs) || status == "stopped")
 
     fun playUrl(base: String): String = "$base/api/channels/recordings/$id/" + if (fileReady) "file/" else "hls/index.m3u8"
 
@@ -45,7 +52,9 @@ internal data class DispatcharrEntry(
     fun toRecording(playlistId: String, base: String, channel: LiveChannel?, interruptedNote: String, guideOffsetMs: Long = 0L): LiveTvRecording? {
         if (scheduled || (status == "stopped" && !hasLink)) return null
         val playable = hasLink && !remuxFailed && (sizeBytes != 0L || recording || !fileReady)
-        val end = endedAtMs ?: if (recording) minOf(readAtMs, stopMs) else stopMs
+        val underWay = recording && readAtMs < stopMs
+        // The server's end time is when the file was ready, minutes after the recording itself stopped.
+        val end = minOf(endedAtMs ?: if (underWay) readAtMs else stopMs, stopMs).coerceAtLeast(startedAtMs)
         return LiveTvRecording(
             id = dispatcharrId(playlistId, id),
             channelKey = channel?.key ?: "$playlistId|dispatcharr:$channelId",
@@ -53,9 +62,9 @@ internal data class DispatcharrEntry(
             title = title.ifBlank { channel?.name ?: "Dispatcharr" }, episode = episode, description = description,
             programStartMs = if (programStartMs > 0) programStartMs + guideOffsetMs else 0L,
             programStopMs = if (programStopMs > 0) programStopMs + guideOffsetMs else 0L,
-            startedAtMs = startedAtMs, stopAtMs = stopMs, endedAtMs = if (recording) null else end,
+            startedAtMs = startedAtMs, stopAtMs = stopMs, endedAtMs = if (underWay) null else end,
             status = when {
-                recording -> RecordingStatus.RECORDING
+                underWay -> RecordingStatus.RECORDING
                 status == "failed" || !playable -> RecordingStatus.FAILED
                 else -> RecordingStatus.DONE
             },
@@ -63,7 +72,7 @@ internal data class DispatcharrEntry(
             sizeBytes = sizeBytes.coerceAtLeast(0L),
             problem = interruptedNote.takeIf { status == "interrupted" || status == "failed" || (!recording && !playable) },
             dir = "", detectedCommercials = commercials, groupId = channel?.groupId, group = channel?.group,
-            remote = RemoteRecording(playlistId, id, playUrl(base), fileReady),
+            remote = RemoteRecording(playlistId, id, playUrl(base), fileReady), processing = processing,
         )
     }
 
