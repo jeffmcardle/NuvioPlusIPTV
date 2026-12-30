@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.ui
 
+import com.nuvio.tv.ui.screens.player.PlayerScrubRates
 import com.nuvio.tv.livetv.data.LiveTvRepository
 import com.nuvio.tv.R
 import android.content.Context
@@ -453,7 +454,9 @@ fun LiveTvPlayerScreen(
     val finishedRecording = if ((settings.showCommercialSkip || settings.autoSkipCommercials) && recordingId != null) {
         recordings.firstOrNull { it.id == recordingId && it.status == RecordingStatus.DONE }
     } else null
-    var positionMs by remember(catchupSession) { mutableStateOf(0L) }
+    // By recording, not session: a running one gets a new session each time it grows, and starting
+    // from 0 again would look like a seek.
+    var positionMs by remember(recordingId ?: catchupSession) { mutableStateOf(0L) }
     var commercialBreaks by remember(recordingId, finishedRecording?.dir) { mutableStateOf(emptyList<CommercialBreak>()) }
     LaunchedEffect(recordingId, finishedRecording?.dir, finishedRecording?.detectedCommercials) {
         val recording = finishedRecording ?: return@LaunchedEffect
@@ -537,11 +540,11 @@ fun LiveTvPlayerScreen(
         positionMs = target
         scrubTargetMs = null
     }
-    // Each press 10 seconds (as in the Nuvio player and Rewind Anytime); held, faster.
-    // The on-screen ⟲30 / ⟳30 buttons pass their own 30 seconds.
-    fun scrub(forward: Boolean, repeat: Int, stepMs: Long? = null) {
+    // Each press 30 seconds ahead or 10 back (as in the Nuvio player and Rewind Anytime); held,
+    // faster. On the grabbed seek line ([fine]), 10 seconds both ways.
+    fun scrub(forward: Boolean, repeat: Int, fine: Boolean = false) {
         val s = catchupSession ?: return
-        val step = stepMs ?: when {
+        val step = when {
             repeat > 20 -> 120_000L
             repeat > 8 -> 60_000L
             repeat > 2 -> 30_000L
@@ -549,7 +552,7 @@ fun LiveTvPlayerScreen(
         }
         val length = s.program.stopMs - s.program.startMs
         val from = scrubTargetMs ?: positionMs
-        scrubTargetMs = (from + if (forward) step else -step).coerceIn(0L, length)
+        scrubTargetMs = (from + if (!fine) PlayerScrubRates.skipMs(forward, step) else if (forward) step else -step).coerceIn(0L, length)
         scrubToken++
         noteSeek()
         showBanner()
@@ -869,7 +872,7 @@ fun LiveTvPlayerScreen(
                 when {
                     catchupSession != null -> scrub(forward = forward, repeat = 0)
                     viewModel.playback.shiftCanSeek() -> {
-                        seekShiftBy(if (forward) 10_000L else -10_000L)
+                        seekShiftBy(PlayerScrubRates.skipMs(forward))
                         showBanner()
                     }
                     else -> unavailable()
@@ -970,10 +973,10 @@ fun LiveTvPlayerScreen(
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                     val forward = mediaCode == AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD || mediaCode == AndroidKeyEvent.KEYCODE_MEDIA_SKIP_FORWARD
                     when {
-                        // Each press 10 seconds; held, faster (as with ◀ / ▶).
+                        // Each press 30 seconds ahead or 10 back; held, faster (as with ◀ / ▶).
                         archive -> scrub(forward = forward, repeat = e.nativeKeyEvent.repeatCount)
                         shifting && viewModel.playback.shiftCanSeek() -> {
-                            seekShiftBy(if (forward) 30_000L else -30_000L); showBanner()
+                            seekShiftBy(PlayerScrubRates.skipMs(forward, 10_000L * (1 + minOf(e.nativeKeyEvent.repeatCount, 11)))); showBanner()
                         }
                         else -> Unit
                     }
@@ -1100,7 +1103,7 @@ fun LiveTvPlayerScreen(
                         // the longer you hold), OK plays/pauses, Down back to the buttons.
                         onTimeline && (e.key.forLayout(rtl) == Key.DirectionLeft || e.key.forLayout(rtl) == Key.DirectionRight) -> {
                             val forward = e.key.forLayout(rtl) == Key.DirectionRight
-                            if (archive) scrub(forward = forward, repeat = e.nativeKeyEvent.repeatCount)
+                            if (archive) scrub(forward = forward, repeat = e.nativeKeyEvent.repeatCount, fine = true)
                             else {
                                 val r = e.nativeKeyEvent.repeatCount
                                 val longReplay = viewModel.playback.ownTimelineNow()?.let { !it.live && it.durationMs >= 30 * 60_000L } == true
@@ -1171,8 +1174,8 @@ fun LiveTvPlayerScreen(
                             if (e.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
                             if (PanelControl.PLAY !in buttons && android.os.SystemClock.uptimeMillis() - okOpenedBarAt < DOUBLE_OK_MS) return@onPreviewKeyEvent true
                             when (buttons.getOrNull(i)) {
-                                PanelControl.BACK -> if (archive) scrub(forward = false, repeat = 0, stepMs = 30_000L) else seekShiftBy(-30_000)
-                                PanelControl.FORWARD -> if (archive) scrub(forward = true, repeat = 0, stepMs = 30_000L) else seekShiftBy(30_000)
+                                PanelControl.BACK -> if (archive) scrub(forward = false, repeat = 0) else seekShiftBy(PlayerScrubRates.skipMs(forward = false))
+                                PanelControl.FORWARD -> if (archive) scrub(forward = true, repeat = 0) else seekShiftBy(PlayerScrubRates.skipMs(forward = true))
                                 PanelControl.PLAY -> viewModel.playback.togglePause()
                                 PanelControl.LIVE -> {
                                     if (playingRecording) onBack()
@@ -1290,7 +1293,7 @@ fun LiveTvPlayerScreen(
                         when {
                             archive -> scrub(forward = true, repeat = e.nativeKeyEvent.repeatCount)
                             shifting && viewModel.playback.shiftCanSeek() && viewModel.playback.shiftIsBehind() -> {
-                                seekShiftBy(10_000L * (1 + minOf(e.nativeKeyEvent.repeatCount, 11))); showBanner()
+                                seekShiftBy(PlayerScrubRates.skipMs(forward = true, 10_000L * (1 + minOf(e.nativeKeyEvent.repeatCount, 11)))); showBanner()
                             }
                             // Modern Interface: Right brings up the bar too (its Backups button has the backups).
                             ModernLook.on && !settings.overlayMode && current != null -> {
@@ -1581,19 +1584,26 @@ fun LiveTvPlayerScreen(
                         val behind = (tick - watchingAt).coerceAtLeast(0L)
                         // A show still on air (watch from the beginning): the part that has aired
                         // so far in its own colour, with the live point marked.
-                        val savedRecording = session.recordingId != null && recordings.none { it.id == session.recordingId && it.isRecording }
-                        val stillOn = !savedRecording && tick < session.program.stopMs
-                        val aired = if (stillOn) tick else session.program.stopMs
+                        val running = session.recordingId?.let { id -> recordings.firstOrNull { it.id == id && it.isRecording } }
+                        val savedRecording = session.recordingId != null && running == null
+                        // Still being recorded: the bar is the whole show, the lighter part what's
+                        // recorded so far (the session's program), with its end marked.
+                        val whole = running?.let { wholeShowSpan(it, session.program.startMs, session.program.stopMs) }
+                        val barStart = whole?.first ?: session.program.startMs
+                        val barEnd = whole?.last ?: session.program.stopMs
+                        val stillOn = if (running != null) !running.fromCatchup else !savedRecording && tick < session.program.stopMs
+                        val aired = if (running == null && stillOn) tick else session.program.stopMs
                         PanelTimeline(
-                            startMs = session.program.startMs,
-                            endMs = session.program.stopMs,
+                            startMs = barStart,
+                            endMs = barEnd,
                             positionMs = watchingAt,
-                            liveMs = if (stillOn) tick else null,
+                            liveMs = if (stillOn) aired else null,
+                            recordedFromMs = if (running != null) session.program.startMs else null,
                             // The lighter part: how far you can seek without waiting (what's saved
                             // with Faster Catch-Up Skipping, or loaded ahead); else what has aired.
                             recordedUntilMs = readyUntilMs?.let { (session.program.startMs + it).coerceAtMost(aired) } ?: aired,
-                            leftLabel = if (savedRecording) formatDuration(0) else formatClock(session.program.startMs, use24h),
-                            rightLabel = if (savedRecording) formatDuration(len) else formatClock(session.program.stopMs, use24h),
+                            leftLabel = if (savedRecording) formatDuration(0) else formatClock(barStart, use24h),
+                            rightLabel = if (savedRecording) formatDuration(len) else formatClock(barEnd, use24h),
                             status = formatDuration(pos) + " / " + formatDuration(len) +
                                 (if (!savedRecording && behind < 12 * 3_600_000L) "  ·  " + stringResource(R.string.iptv_player_behind_live, formatDuration(behind)) else ""),
                             statusLive = stillOn,

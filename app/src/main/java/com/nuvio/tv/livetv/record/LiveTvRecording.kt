@@ -94,7 +94,9 @@ data class LiveTvRecording(
     val groupId: String? = null,
     val group: String? = null,
     /** Kept on a Dispatcharr server, not on this TV ([dir] is empty). Never saved. */
-    val remote: RemoteRecording? = null
+    val remote: RemoteRecording? = null,
+    /** Recorded, and the server is making the finished file from it now. Never saved. */
+    val processing: Boolean = false
 ) {
     val isRecording: Boolean get() = status == RecordingStatus.RECORDING
 

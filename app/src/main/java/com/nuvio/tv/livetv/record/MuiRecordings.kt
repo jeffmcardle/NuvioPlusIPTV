@@ -288,7 +288,7 @@ internal fun MuiRecordedTab(
                 MuiTitleRow(
                     watched = oneOff && oneWatched,
                     progress = if (oneOff && oneResume != null && newest.durationSec > 0) (oneResume / 1000.0 / newest.durationSec).toFloat() else null,
-                    state = if (oneOff) ({ MuiRecStateTag(oneWatched, oneLeft) }) else null,
+                    state = if (oneOff) ({ MuiRecStateTag(oneWatched, oneLeft, newest.processing) }) else null,
                     extra = listOf(channelLine, detailLine).filter { it.isNotBlank() },
                     tag = when {
                         recordingNow -> stringResource(R.string.iptv_rec_info_recording_now).uppercase()
@@ -467,7 +467,7 @@ internal fun MuiRecordedTab(
                         MuiProgress((resumeMs / 1000.0 / single.durationSec).toFloat().coerceIn(0f, 1f), Modifier.width(150.dp), height = 4.dp)
                     } else if (!failed && !single.isRecording) {
                         // Watched or NEW (minutes left already shows in the line beside it).
-                        MuiRecStateTag(states[single.id]?.first == true, null)
+                        MuiRecStateTag(states[single.id]?.first == true, null, single.processing)
                     }
                 }
             }
@@ -553,7 +553,7 @@ private fun MuiEpisodeRow(
                         if (rec.sizeBytes > 0) MuiText(sizeLabel(rec.sizeBytes), size = 12, color = Mui.Dim)
                     }
                     Box(Modifier.width(92.dp), contentAlignment = Alignment.CenterEnd) {
-                        MuiRecStateTag(watched, minutesLeft)
+                        MuiRecStateTag(watched, minutesLeft, rec.processing)
                     }
                 }
             }
@@ -573,10 +573,11 @@ private fun MuiEpisodeRow(
     }
 }
 
-/** Where you are in a recording: Watched, N min left, or a NEW tag when it hasn't been started. */
+/** Where you are in a recording: Watched, N min left, or a NEW tag when it hasn't been started. While the server makes its file: that. */
 @Composable
-private fun MuiRecStateTag(watched: Boolean, minutesLeft: Int?) {
+private fun MuiRecStateTag(watched: Boolean, minutesLeft: Int?, processing: Boolean = false) {
     when {
+        processing -> MuiText(stringResource(R.string.iptv_dispatcharr_processing), size = 12, color = Mui.Text)
         watched -> MuiText(stringResource(R.string.iptv_rec_watched_label), size = 12, color = Mui.Dim)
         minutesLeft != null -> MuiText(stringResource(R.string.iptv_rec_minutes_left, minutesLeft), size = 12, color = Mui.Text)
         else -> Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Mui.accent).padding(horizontal = 6.dp, vertical = 2.dp)) {

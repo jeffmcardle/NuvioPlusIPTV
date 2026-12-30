@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">30秒戻る</string>
+    <string name="iptv_code_back_10_seconds">10秒戻る</string>
     <string name="iptv_code_forward_30_seconds">30秒進む</string>
     <string name="iptv_code_picture_quality">画質</string>
     <string name="iptv_code_reload_video">動画を再読み込み</string>

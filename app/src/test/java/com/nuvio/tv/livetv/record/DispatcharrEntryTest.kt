@@ -48,6 +48,28 @@ class DispatcharrEntryTest {
     }
 
     @Test
+    fun `one past its end is processing, not recording, until its file is ready`() {
+        val pieces = ""","started_at":"2026-12-30 06:59:00","file_url":"/api/channels/recordings/9/hls/index.m3u8"}}]"""
+        fun shownAt(time: String, status: String) = DispatcharrEntry.parseList(json("").removeSuffix("}}]") + ""","status":"$status"$pieces""", at(time), eastern).single().shown()!!
+        assertTrue(shownAt("2026-12-30T14:02:59Z", "recording").isRecording)
+        assertFalse(shownAt("2026-12-30T14:02:59Z", "recording").processing)
+        val over = shownAt("2026-12-30T14:08:00Z", "recording")
+        assertEquals(RecordingStatus.DONE, over.status)
+        assertTrue(over.processing)
+        assertFalse(over.remote!!.finished)
+        assertEquals(124 * 60.0, over.durationSec, 0.01)
+        assertTrue(shownAt("2026-12-30T12:29:00Z", "stopped").processing)
+        assertFalse(read(""","status":"recording","file_url":"/api/channels/recordings/9/file/"""").shown()!!.processing)
+    }
+
+    @Test
+    fun `time spent making the file isn't part of the length`() {
+        val rec = read(""","status":"completed","bytes_written":500,"file_url":"/file/","started_at":"2026-12-30 06:59:00","ended_at":"2026-12-30 09:10:00"""").shown()!!
+        assertEquals(124 * 60.0, rec.durationSec, 0.01)
+        assertFalse(rec.processing)
+    }
+
+    @Test
     fun `server clock times are read in this TV's zone or UTC, whichever fits`() {
         assertEquals(at("2026-12-30T12:20:00Z"), read(""","status":"recording","started_at":"2026-12-30 07:20:00"""").startedAtMs)
         assertEquals(at("2026-12-30T12:20:00Z"), read(""","status":"recording","started_at":"2026-12-30 12:20:00"""").startedAtMs)

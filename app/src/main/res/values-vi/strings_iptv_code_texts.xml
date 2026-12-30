@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">Lùi 30 giây</string>
+    <string name="iptv_code_back_10_seconds">Lùi 10 giây</string>
     <string name="iptv_code_forward_30_seconds">Tới 30 giây</string>
     <string name="iptv_code_picture_quality">Chất lượng hình ảnh</string>
     <string name="iptv_code_reload_video">Tải lại video</string>

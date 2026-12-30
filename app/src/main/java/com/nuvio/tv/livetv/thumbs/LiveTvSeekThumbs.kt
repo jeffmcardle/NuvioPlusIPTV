@@ -201,6 +201,8 @@ fun LiveTvTimelineThumb(
     positionMs: Long,
     grabbed: Boolean,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    /** Where the video itself begins on the bar: later than its start for a recording begun mid-show. */
+    recordedFromMs: Long = startMs,
 ) {
     val last = remember { longArrayOf(Long.MIN_VALUE) }
     var seekingUntil by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -218,14 +220,15 @@ fun LiveTvTimelineThumb(
     }
     val span = (endMs - startMs).coerceAtLeast(1L)
     val rel = (positionMs - startMs).coerceIn(0L, span)
+    val into = (positionMs - recordedFromMs).coerceIn(0L, span)
     // The rewind buffer counts its pictures from its own start (clock time), not the bar's.
     val origin = SeekThumbs.origin(SeekThumbs.Owner.LIVE)
-    val at = if (origin != null) (positionMs - origin).coerceAtLeast(0L) else rel
+    val at = if (origin != null) (positionMs - origin).coerceAtLeast(0L) else into
     SeekThumbAbove(
         owner = SeekThumbs.Owner.LIVE,
         positionMs = at,
         fraction = rel.toFloat() / span,
-        timeLabel = seekThumbTime(rel),
+        timeLabel = seekThumbTime(into),
         visible = grabbed || now < seekingUntil,
         modifier = modifier,
     )

@@ -426,12 +426,14 @@ class DispatcharrRecordings @Inject constructor(
         }
     }
 
-    /** Sooner while something records, and just after the next one is due to start. */
+    /** Sooner while something records or is processed, and just after the next one is due to start or end. */
     private fun nextWaitMs(): Long {
         val all = entries.value.values.flatten()
         val now = System.currentTimeMillis()
-        val usual = if (all.any { it.recording }) RECORDING_POLL_MS else IDLE_POLL_MS
-        val next = all.filter { it.scheduled }.flatMap { e -> JUST_STARTED_MS.map { e.startMs + it - now } }.filter { it > 0 }.minOrNull()
+        val usual = if (all.any { it.recording || it.processing }) RECORDING_POLL_MS else IDLE_POLL_MS
+        val starts = all.filter { it.scheduled }.flatMap { e -> JUST_STARTED_MS.map { e.startMs + it } }
+        val ends = all.filter { it.recording }.map { it.stopMs + JUST_ENDED_MS }
+        val next = (starts + ends).map { it - now }.filter { it > 0 }.minOrNull()
         return minOf(usual, next ?: usual).coerceAtLeast(5_000L)
     }
 
@@ -460,6 +462,7 @@ class DispatcharrRecordings @Inject constructor(
         const val RECORDING_POLL_MS = 30_000L
         /** When to look at a booking due to start: whether it has, and whether there's something to watch. */
         val JUST_STARTED_MS = listOf(5_000L, 20_000L)
+        const val JUST_ENDED_MS = 2_000L
         const val FIRST_PIECES_MS = 20_000L
     }
 }

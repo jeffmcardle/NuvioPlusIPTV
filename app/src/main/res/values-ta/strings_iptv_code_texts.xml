@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_code_back_30_seconds">30 வினாடி பின்னால்</string>
+    <string name="iptv_code_back_10_seconds">10 வினாடி பின்னால்</string>
     <string name="iptv_code_forward_30_seconds">30 வினாடி முன்னால்</string>
     <string name="iptv_code_picture_quality">படத் தரம்</string>
     <string name="iptv_code_reload_video">வீடியோவை மீண்டும் ஏற்று</string>

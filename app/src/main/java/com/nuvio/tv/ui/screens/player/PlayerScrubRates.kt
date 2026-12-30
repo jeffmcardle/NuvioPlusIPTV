@@ -14,6 +14,10 @@ object PlayerScrubRates {
     const val STEP_LONG_MS = 30_000L
     const val STEP_VERY_LONG_MS = 60_000L
 
+    /** One press of skip forward / skip back (remote keys and on-screen buttons), in every player. */
+    const val SKIP_FORWARD_MS = 30_000L
+    const val SKIP_BACK_MS = 10_000L
+
     private const val MEDIUM_REPEAT_THRESHOLD = 3
     private const val LONG_REPEAT_THRESHOLD = 8
     private const val VERY_LONG_REPEAT_THRESHOLD = 15
@@ -37,4 +41,11 @@ object PlayerScrubRates {
         val step = stepMsForKeyRepeat(repeatCount)
         return if (forward) step else -step
     }
+
+    /** Signed skip whose held-key ramp has reached [stepMs]: never less than one press in that direction. */
+    fun skipMs(forward: Boolean, stepMs: Long = 0L): Long =
+        if (forward) maxOf(stepMs, SKIP_FORWARD_MS) else -maxOf(stepMs, SKIP_BACK_MS)
+
+    /** [deltaMsForKeyRepeat] for skipping, rather than moving along a grabbed seek bar. */
+    fun skipMsForKeyRepeat(repeatCount: Int, forward: Boolean): Long = skipMs(forward, stepMsForKeyRepeat(repeatCount))
 }
