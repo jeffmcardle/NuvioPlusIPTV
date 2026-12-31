@@ -1,6 +1,5 @@
 package com.nuvio.tv.livetv.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -20,16 +19,19 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
+import com.nuvio.tv.livetv.model.teams
 import com.nuvio.tv.livetv.mui.MuiGlass
 import com.nuvio.tv.livetv.mui.MuiScale
 import com.nuvio.tv.livetv.mui.MuiText
 import com.nuvio.tv.livetv.mui.guideSquiggle
 import com.nuvio.tv.livetv.mui.muiGlass
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,10 +47,15 @@ private val TIMES_HEIGHT = 24.dp
 private val ROW_HEIGHT = 58.dp
 private val ROW_GAP = 6.dp
 private val SQUIGGLE_HEIGHT = 12.dp
-/** Channels from the other end of the list whose shows are loaded along with the ones around the highlight. */
-private const val WRAP_PAD = 16
 private val TILE = RoundedCornerShape(12.dp)
-private val Cobalt = MuiGlass.Cobalt
+private val PILL_SHAPE = RoundedCornerShape(50)
+private val MINI_GUIDE_FADE = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.24f to Color.Transparent,
+    0.44f to Color.Black.copy(alpha = 0.68f),
+    0.60f to Color.Black.copy(alpha = 0.82f),
+    1f to Color.Black.copy(alpha = 0.94f),
+)
 private val CobaltBright = MuiGlass.CobaltBright
 private val CobaltText = MuiGlass.CobaltText
 
@@ -92,7 +99,7 @@ internal fun guideOverStreamPositions(position: Int, size: Int): IntRange =
 
 /** A wavy line across the guide: above it the last channel, below it the first. */
 @Composable
-private fun Squiggle(modifier: Modifier) = Canvas(modifier) { guideSquiggle(size.height / 2, size.height) }
+private fun Squiggle(modifier: Modifier) = Box(modifier.guideSquiggle(SQUIGGLE_HEIGHT))
 
 @Composable
 private fun groupTitle(group: ChannelGroup): String =
@@ -153,13 +160,17 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
 
     var index by remember { mutableIntStateOf(0) }
+    var initialized by remember { mutableStateOf(false) }
+    var groupJob by remember { mutableStateOf<Job?>(null) }
     var cursor by remember { mutableLongStateOf(now) }
     var activity by remember { mutableIntStateOf(0) }
     var okDown by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
-    // Open with the playing channel highlighted.
-    LaunchedEffect(channels.size) {
+    // Open with the playing channel highlighted, without snapping back if the list refreshes while browsing.
+    LaunchedEffect(channels.isNotEmpty()) {
+        if (initialized || channels.isEmpty()) return@LaunchedEffect
+        initialized = true
         val at = ui.guideOverStreamRow(channels, playback.channelKey)
         if (at >= 0) index = at
     }
@@ -176,10 +187,6 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
 
     // [index] keeps counting past either end of the list; [row] is the channel it lands on.
     val row = if (channels.isEmpty()) 0 else Math.floorMod(index, channels.size)
-    val pad = if (channels.size > ROWS) minOf(WRAP_PAD, channels.size) else 0
-    val looped = remember(channels) { if (pad == 0) channels else channels.takeLast(pad) + channels + channels.take(pad) }
-    ChannelGuideWindow(viewModel, looped, row + pad, now, settings.epgOffsetMinutes)
-
     fun showAt(ch: LiveChannel, at: Long): EpgProgram? = programs[ch.key]?.firstOrNull { at >= it.startMs && at < it.stopMs }
     val channel = channels.getOrNull(row)
     val show = channel?.let { showAt(it, cursor) }
@@ -192,12 +199,32 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
     }
     val end = start + SPAN_MS
 
+    val generation by viewModel.guideGeneration.collectAsStateWithLifecycle()
+    val windowBlock = row / 8
+    val sixHours = 6 * 3_600_000L
+    val pageEnd = maxOf(base + sixHours, end + SPAN_MS)
+    // Load only the ~40 channels around the highlight (wrapping at both ends) without copying the full channel list,
+    // and page in later hours when scrolling past the initial 6-hour EPG window.
+    LaunchedEffect(channels, windowBlock, base, pageEnd, settings.epgOffsetMinutes, generation) {
+        if (channels.isEmpty()) return@LaunchedEffect
+        val keys = if (channels.size > ROWS) {
+            val first = windowBlock * 8 - 8
+            (first until first + 40).map { channels[Math.floorMod(it, channels.size)].key }.distinct()
+        } else channels.map { it.key }
+        if (pageEnd > base + sixHours) {
+            viewModel.requestGuidePage(base, pageEnd, keys)
+        } else if (MemoryBudget.isLowRamTier) {
+            viewModel.loadChannelWindow(keys)
+        }
+    }
+
+    val maxCursor = now + settings.epgFutureDays.coerceAtLeast(1) * 24 * 3_600_000L
     fun step(forward: Boolean) {
         val list = channel?.let { programs[it.key] }.orEmpty()
         val next = if (forward) list.firstOrNull { it.startMs > cursor } else list.lastOrNull { it.stopMs <= cursor }
         val to = when {
             // A long gap in the listings: move half an hour, so the times never jump past what's between.
-            forward -> minOf(next?.startMs ?: Long.MAX_VALUE, (show?.stopMs ?: (cursor + SLOT_MS)))
+            forward -> minOf(next?.startMs ?: Long.MAX_VALUE, (show?.stopMs ?: (cursor + SLOT_MS))).coerceAtMost(maxCursor)
             next != null && cursor - next.stopMs <= SLOT_MS -> maxOf(next.startMs, next.stopMs - SLOT_MS)
             else -> cursor - SLOT_MS
         }
@@ -226,7 +253,8 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
 
     /** On to the highlighted category's channels, without waiting for them to show by themselves. */
     fun pickGroup() {
-        scope.launch { showGroup(); groupsOpen = false }
+        groupJob?.cancel()
+        groupJob = scope.launch { showGroup(); groupsOpen = false }
     }
 
     // Resting on a category shows its channels, as in the full guide. Moving on cancels it.
@@ -241,9 +269,8 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
         // Up / Down in full screen carry on from this channel: in the category picked here, or else in a group that has it.
         val group = picked?.first?.id
         val other = row != ui.guideOverStreamRow(channels, playback.channelKey) || playback.catchupTitle != null
-        if (group != null) viewModel.selectGroup(group)
-        else if (other) ui.groupToReach(ch)?.let(viewModel::selectGroup)
-        if (other) viewModel.preview(ch)
+        if (other) (group ?: ui.groupToReach(ch)).let { viewModel.preview(ch, watchedIn = it, thenGroup = it) }
+        else if (group != null) viewModel.selectGroup(group)
         onClose()
     }
 
@@ -255,7 +282,9 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                 .onPreviewKeyEvent { e ->
                     // Back closes on release, so the whole press stays here and never reaches full screen's Back.
                     if (e.key == Key.Back) {
-                        if (e.type == KeyEventType.KeyUp) { if (groupsOpen) groupsOpen = false else onClose() }
+                        if (e.type == KeyEventType.KeyUp) {
+                            if (groupsOpen) { groupJob?.cancel(); groupsOpen = false } else onClose()
+                        }
                         return@onPreviewKeyEvent true
                     }
                     val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
@@ -285,15 +314,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                     true
                 }
                 .focusable()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.24f to Color.Transparent,
-                        0.44f to Color.Black.copy(alpha = 0.68f),
-                        0.60f to Color.Black.copy(alpha = 0.82f),
-                        1f to Color.Black.copy(alpha = 0.94f)
-                    )
-                )
+                .background(MINI_GUIDE_FADE)
         ) {
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 56.dp, end = 56.dp, bottom = 36.dp)) {
                 // The title header, straight on the fade.
@@ -301,10 +322,12 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MuiText((picked?.first?.let { groupTitle(it) } ?: allTitle).uppercase(), size = 12, color = Color.White.copy(alpha = 0.7f), strong = true)
                         if (show != null && now >= show.startMs && now < show.stopMs) {
-                            MuiText("ON NOW", size = 12, color = CobaltText, strong = true)
+                            MuiText(stringResource(R.string.mpb_on_now).uppercase(), size = 12, color = CobaltText, strong = true)
                         }
                     }
-                    MuiText(show?.let { titleMarks(it.title).title } ?: channel?.name.orEmpty(), size = 32, strong = true)
+                    val headerTeams = remember(show) { show?.takeIf { it.channelNameSchedule == null }?.teams() }
+                    val headerTitle = show?.let { titleMarks(it.title).title + (headerTeams?.let { t -> " · $t" } ?: "") } ?: channel?.name.orEmpty()
+                    MuiText(headerTitle, size = 32, strong = true)
                 }
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.fillMaxWidth()) {
@@ -334,8 +357,8 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                             }
                             if (now in start until end) {
                                 Box(
-                                    Modifier.offset(x = NAME_WIDTH + 8.dp + x(now)).clip(RoundedCornerShape(50))
-                                        .background(Brush.horizontalGradient(listOf(CobaltBright, Cobalt)))
+                                    Modifier.offset(x = NAME_WIDTH + 8.dp + x(now)).clip(PILL_SHAPE)
+                                        .background(MuiGlass.Highlight)
                                         .padding(horizontal = 9.dp, vertical = 3.dp)
                                 ) { MuiText(formatClock(now, use24h), size = 12, color = Color.White, strong = true) }
                             }
@@ -351,7 +374,7 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                             val rowSelected = i == row
                             Row(Modifier.height(rowHeight), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
-                                    Modifier.width(NAME_WIDTH).fillMaxHeight().glass(strength = if (rowSelected) 1.5f else 1f)
+                                    Modifier.width(NAME_WIDTH).fillMaxHeight().glass(strength = if (rowSelected) MuiGlass.CHANNEL_MINI_SELECTED else 1f)
                                         .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -366,8 +389,8 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                 Box(Modifier.width(track).fillMaxHeight()) {
                                     val visible = programs[ch.key].orEmpty().filter { it.stopMs > start && it.startMs < end }
                                     if (visible.isEmpty()) {
-                                        Box(Modifier.fillMaxSize().glass(rowSelected && !groupsOpen, 0.6f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                                            MuiText("No information", size = 14, color = if (rowSelected) Color.White else Color.White.copy(alpha = 0.55f))
+                                        Box(Modifier.fillMaxSize().glass(rowSelected && !groupsOpen, MuiGlass.EMPTY).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                            MuiText(stringResource(R.string.mui_no_information), size = 14, color = if (rowSelected) Color.White else Color.White.copy(alpha = 0.55f))
                                         }
                                     }
                                     val rowRecordings = recordingSpans[ChannelPlacement.baseKeyOf(ch.key)].orEmpty()
@@ -377,9 +400,10 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                         if (width <= 2.dp) return@forEach
                                         val selected = rowSelected && !groupsOpen && p.startMs == show?.startMs
                                         val past = p.stopMs <= now
+                                        val teams = remember(p) { if (p.channelNameSchedule == null) p.teams() else null }
                                         Column(
                                             Modifier.offset(x = from).width(width).fillMaxHeight()
-                                                .glass(selected, if (past) 0.5f else 1f)
+                                                .glass(selected, if (past) MuiGlass.PAST else 1f)
                                                 .padding(horizontal = 12.dp.coerceAtMost(width / 4)),
                                             verticalArrangement = Arrangement.Center
                                         ) {
@@ -387,22 +411,24 @@ internal fun LiveTvGuideOverStream(viewModel: LiveTvViewModel, onClose: () -> Un
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 // Recording now or set to record.
                                                 if (width > 40.dp && rowRecordings.any { it.marks(p) }) {
-                                                    Box(Modifier.size(9.dp).background(LIVE_RED, RoundedCornerShape(50)))
+                                                    Box(Modifier.size(9.dp).background(LIVE_RED, PILL_SHAPE))
                                                     Spacer(Modifier.width(6.dp))
                                                 }
                                                 MuiText(titleMarks(p.title).title, Modifier.weight(1f, fill = false), size = 15, color = text, strong = selected)
                                             }
-                                            MuiText(formatRange(p.startMs, p.stopMs, use24h), size = 11, color = text.copy(alpha = 0.65f))
+                                            val sub = listOfNotNull(teams?.takeIf { width > 80.dp }, formatRange(p.startMs, p.stopMs, use24h)).joinToString(" · ")
+                                            MuiText(sub, size = 11, color = text.copy(alpha = 0.65f))
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    if (now in start until end) {
+                    val shownRows = minOf(ROWS, channels.size)
+                    if (now in start until end && shownRows > 0) {
                         Box(
-                            Modifier.offset(x = NAME_WIDTH + 8.dp + x(now), y = 30.dp).width(2.dp)
-                                .height((ROW_HEIGHT + ROW_GAP) * minOf(ROWS, channels.size))
+                            Modifier.offset(x = NAME_WIDTH + 8.dp + x(now), y = TIMES_HEIGHT + ROW_GAP).width(2.dp)
+                                .height((ROW_HEIGHT + ROW_GAP) * shownRows - ROW_GAP)
                                 .background(CobaltBright)
                         )
                     }

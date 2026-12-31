@@ -1285,7 +1285,7 @@ fun LiveTvPlayerScreen(
                             shifting && viewModel.playback.shiftCanSeek() && (bannerVisible || viewModel.playback.shiftIsBehind()) -> {
                                 seekShiftBy(-10_000L * (1 + minOf(e.nativeKeyEvent.repeatCount, 11))); showBanner()
                             }
-                            settings.guideOverStream -> { bannerVisible = false; channelOverlay = ChannelOverlay.GUIDE_OVER }
+                            settings.overlayMode && settings.guideOverStream -> { bannerVisible = false; channelOverlay = ChannelOverlay.GUIDE_OVER }
                             // Modern Interface: Left brings up the bar, then Left / Right move through its options.
                             ModernLook.on && !settings.overlayMode && current != null -> {
                                 if (e.nativeKeyEvent.repeatCount == 0) { panelFull = true; controlFocus = PanelControl.PLAY; showBanner() }

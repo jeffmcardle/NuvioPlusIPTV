@@ -755,6 +755,7 @@ class LiveTvPlaybackController @Inject constructor(
             val now = stream()
             if (savedRecordingId != id) return@launch
             if (now == null) {
+                remoteOpenAt = null
                 _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
                 return@launch
             }
@@ -764,12 +765,18 @@ class LiveTvPlaybackController @Inject constructor(
             ).build(now.url, now.headers, isLive = now.hls).let(::withAudioSync)
             // Given with the source, so a load that fails before it's ready doesn't lose the spot.
             p.setMediaSource(source, atMs)
-            remoteOpenAt = null
             p.prepare()
-            var waited = 0
-            while (waited < 15_000 && p.playbackState != Player.STATE_READY) { delay(100); waited += 100 }
+            // However long it takes (it can be paused meanwhile): the spot asked for counts until it's open.
+            while (savedRecordingId == id &&
+                p.playbackState != Player.STATE_READY &&
+                p.playbackState != Player.STATE_IDLE &&
+                p.playbackState != Player.STATE_ENDED
+            ) delay(100)
+            // Failed: the spot is kept for the next try.
+            if (savedRecordingId != id || p.playbackState == Player.STATE_IDLE) return@launch
             // A growing playlist asked for its start opens at its newest piece instead.
-            if (savedRecordingId == id && p.playbackState == Player.STATE_READY && kotlin.math.abs(p.currentPosition - atMs) > 3_000) p.seekTo(atMs)
+            if (p.playbackState == Player.STATE_READY && kotlin.math.abs(p.currentPosition - atMs) > 3_000) p.seekTo(atMs)
+            remoteOpenAt = null
         }
     }
 
@@ -821,11 +828,12 @@ class LiveTvPlaybackController @Inject constructor(
     /** A recording that errored or froze: open it again from the same spot, a few times, before giving up. */
     private fun recoverSavedRecording(why: String) {
         val p = _player ?: return
-        val at = p.currentPosition.coerceAtLeast(0L)
+        val at = remoteOpenAt ?: p.currentPosition.coerceAtLeast(0L)
         // A server writes the finished file for minutes after a recording ends: keep asking for it.
         if (recordingReloads >= if (remoteRecording != null) MAX_REMOTE_RELOADS else MAX_RECORDING_RELOADS) {
             com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording: $why; still not playing after $recordingReloads reloads")
             recordingWatchFrom = -1L
+            remoteOpenAt = null
             p.stop()
             _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
             return

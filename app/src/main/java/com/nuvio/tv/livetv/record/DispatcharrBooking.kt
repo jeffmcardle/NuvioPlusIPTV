@@ -29,6 +29,9 @@ internal fun dispatcharrIdParts(id: String): Pair<String, Int>? {
     return id.removePrefix(BOOKING_PREFIX).substringBeforeLast(':') to (id.substringAfterLast(':').toIntOrNull() ?: return null)
 }
 
+/** A rule's id without its playlist: the same for every playlist on that server. */
+internal fun dispatcharrRuleKey(id: String, playlistId: String): String = id.removePrefix("$RULE_PREFIX$playlistId:")
+
 /** The channel as saved with a schedule; one no longer in the playlist keeps only its number. */
 internal fun dispatcharrSnapshot(playlistId: String, channelId: Int?, channel: LiveChannel?): ChannelSnapshot =
     channel?.let(ChannelSnapshot::of) ?: ChannelSnapshot("$playlistId|dispatcharr:${channelId ?: "any"}", playlistId, "", null, "", emptyMap(), null)
@@ -58,7 +61,7 @@ internal data class DispatcharrRule(
     val channelId: Int?,
     val sourceId: Int?,
 ) {
-    fun id(playlistId: String) = "$RULE_PREFIX$playlistId:$tvgId|${sourceId ?: ""}|$title"
+    fun id(playlistId: String) = "$RULE_PREFIX$playlistId:$tvgId|${sourceId ?: ""}|${channelId ?: ""}|$title"
 
     /** Whether this rule is what booked [entry] (or would have). */
     fun covers(entry: DispatcharrEntry): Boolean = exact && entry.title.equals(title, ignoreCase = true) &&

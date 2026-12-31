@@ -588,7 +588,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                 for (part in group.byGid.keys.chunked(GID_CHUNK)) {
                     checkpoint?.invoke()
                     readableDatabase.rawQuery(
-                        "SELECT $LIGHT_COLUMNS FROM listings WHERE gid IN (${part.joinToString(",")}) AND start >= ? AND start < ? AND stop > ? ORDER BY gid, start",
+                        "SELECT $SEARCH_COLUMNS FROM listings WHERE gid IN (${part.joinToString(",")}) AND start >= ? AND start < ? AND stop > ? ORDER BY gid, start",
                         arrayOf((from - MAX_SHOW_MS - 3 * HOUR_MS).toString(), (toMs - group.shiftMs).toString(), from.toString())
                     ).use { c ->
                         var read = 0
@@ -633,7 +633,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             for (part in group.byGid.keys.chunked(GID_CHUNK)) {
                 checkpoint?.invoke()
                 readableDatabase.rawQuery(
-                    "SELECT $LIGHT_COLUMNS FROM listings WHERE gid IN (${part.joinToString(",")}) AND start < ? AND stop > ? AND title LIKE ? ESCAPE '\\'",
+                    "SELECT $SEARCH_COLUMNS FROM listings WHERE gid IN (${part.joinToString(",")}) AND start < ? AND stop > ? AND title LIKE ? ESCAPE '\\'",
                     arrayOf((toMs - group.shiftMs).toString(), from.toString(), like)
                 ).use { c ->
                     var read = 0
@@ -653,20 +653,24 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         return if (out.size > limit) out.subList(0, limit).toList() else out
     }
 
-    private fun lightProgram(c: Cursor, shift: Long, identities: ProgrammeIdentityPool) = EpgProgram(
-        startMs = c.getLong(1) + shift,
-        stopMs = c.getLong(2) + shift,
-        title = c.getString(3),
-        episode = if (c.isNull(4)) null else XmltvParser.cleanEpisode(c.getString(4)),
-        icon = if (c.isNull(5)) null else c.getString(5),
-        providerProgramId = if (c.isNull(6)) null else c.getString(6),
-        providerSourceIdentity = if (c.isNull(7)) null else identities.share(c.getString(7)),
-        englishTitle = c.englishTitle(8),
-        onlyNonEnglishTitles = c.getInt(9) != 0,
-        // The description is only taken out of the row for sport: this runs for every channel's now and next.
-        matchup = if (c.isNull(11) || !com.nuvio.tv.livetv.model.isSportListing(c.getString(3), c.getString(10))) null
-            else com.nuvio.tv.livetv.model.matchupOf(c.getString(3), c.getString(11), c.getString(10))
-    )
+    private fun lightProgram(c: Cursor, shift: Long, identities: ProgrammeIdentityPool): EpgProgram {
+        val title = c.getString(3)
+        val cat = if (c.isNull(10)) null else c.getString(10)
+        return EpgProgram(
+            startMs = c.getLong(1) + shift,
+            stopMs = c.getLong(2) + shift,
+            title = title,
+            episode = if (c.isNull(4)) null else XmltvParser.cleanEpisode(c.getString(4)),
+            icon = if (c.isNull(5)) null else c.getString(5),
+            providerProgramId = if (c.isNull(6)) null else c.getString(6),
+            providerSourceIdentity = if (c.isNull(7)) null else identities.share(c.getString(7)),
+            englishTitle = c.englishTitle(8),
+            onlyNonEnglishTitles = c.getInt(9) != 0,
+            // The description is only taken out of the row for sport: this runs for every channel's now and next.
+            matchup = if (c.isNull(11) || !com.nuvio.tv.livetv.model.isSportListing(title, cat)) null
+                else com.nuvio.tv.livetv.model.matchupOfKnownSport(title, c.getString(11))
+        )
+    }
 
     // The empty string reuses the primary title (column 3) when it was explicitly tagged English.
     private fun Cursor.englishTitle(index: Int): String? = getString(index)?.ifEmpty { getString(3) }
@@ -2077,9 +2081,11 @@ private const val HOUR_MS = 60L * 60 * 1000
 private const val MAX_SHOW_MS = 6 * HOUR_MS
 private const val LIGHT_BASE = "gid, start, stop, title, ep, icon, provider_id, provider_source, english_title, only_non_english, cat AS sport_cat"
 /** The last one only for what may be sport: the start of its description, to find who plays. */
-private val LIGHT_COLUMNS = "$LIGHT_BASE, CASE WHEN ${com.nuvio.tv.livetv.model.MAYBE_SPORT_SQL} THEN substr(descr, 1, 1000) END AS sport_descr"
+private val LIGHT_COLUMNS = "$LIGHT_BASE, CASE WHEN ${com.nuvio.tv.livetv.model.MAYBE_SPORT_SQL} THEN substr(descr, 1, 500) END AS sport_descr"
 /** The same without the sport check, for a query that repeats this dozens of times over but reads two shows a channel. */
-private const val NOW_NEXT_COLUMNS = "$LIGHT_BASE, substr(descr, 1, 1000) AS sport_descr"
+private const val NOW_NEXT_COLUMNS = "$LIGHT_BASE, substr(descr, 1, 500) AS sport_descr"
+/** Search queries don't display matchups, so skip both the sport LIKEs and reading descr. */
+private const val SEARCH_COLUMNS = "$LIGHT_BASE, NULL AS sport_descr"
 private const val FULL_COLUMNS = "gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source, english_title, only_non_english"
 
 /** Sports shows written to their table at a time (see [EpgDatabase.SportsRowsWriter]). */

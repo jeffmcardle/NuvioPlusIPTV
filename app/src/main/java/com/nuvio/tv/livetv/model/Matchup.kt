@@ -4,10 +4,10 @@ private const val WORD = """#?[\p{Lu}\d][\p{L}\p{M}\d.'’\&/\-]*"""
 // "of" joins only the second team: before the first it's usually "Coverage of Arsenal v Spurs".
 private const val HOME = """(?:\(\d+\) )?$WORD(?: (?:(?:de|del|da|do|la|&) )?$WORD)*"""
 private const val AWAY = """(?:\(\d+\) )?$WORD(?: (?:(?:of|de|del|da|do|la|&) )?$WORD)*"""
-/** Two capitalised names with "v", "vs", "versus", "at" or "@" between them. */
-private val NAMED = Regex("""(?<![\p{L}\d])($HOME) ([vV]|[vV][sS]\.?|versus|at|@) (?:the )?($AWAY)""")
+/** Two capitalised names with "v", "v.", "vs", "versus", "at" or "@" between them. */
+private val NAMED = Regex("""(?<![\p{L}\d])($HOME) ([vV]\.?|[vV][sS]\.?|(?i:versus|at)|@) (?:(?i:the) )?($AWAY)""")
 /** A quick look before [NAMED], which is much slower. */
-private val BETWEEN = Regex(""" (?:[vV]|[vV][sS]\.?|versus|at|@) """)
+private val BETWEEN = Regex(""" (?:[vV]\.?|[vV][sS]\.?|(?i:versus|at)|@) """)
 /** "Live at Wembley", "Sunday at 7": a place or a time, not a game. */
 private val NOT_HOME = Regex("""(?i)^(?:live|from|coverage|racing|golf|tennis|action|highlights|(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight)$""")
 private val NOT_AWAY = Regex("""(?i)^\d{1,2}(?:[:.]\d{2})?(?:\s|$|[ap]\.?m)|\b(?:stadium|arena|park|field|cent(?:er|re)|course|speedway|raceway|circuit|coliseum|dome|wembley|bowl|classic)\b""")
@@ -38,7 +38,7 @@ internal fun isSportListing(title: String, category: String?): Boolean =
 /** The games [text] names, as written ("Bengals at Steelers"). */
 private fun games(text: String): List<String> = if (!BETWEEN.containsMatchIn(text)) emptyList() else NAMED.findAll(text).filter { m ->
     val (home, by, away) = m.destructured
-    by != "at" && by != "@" || !NOT_HOME.matches(home) && !NOT_AWAY.containsMatchIn(away)
+    !by.equals("at", ignoreCase = true) && by != "@" || !NOT_HOME.matches(home) && !NOT_AWAY.containsMatchIn(away)
 }.map { it.value.trimEnd('.', '-', '/') }.toList()
 
 /**
@@ -50,6 +50,12 @@ fun matchupOf(title: String, description: String?, category: String?): String? {
     if (description.isNullOrBlank()) return null
     // The guide keeps only a show's first category, which can be "Live" or "Event": the title counts too.
     if (!isSportListing(title, category)) return null
+    return matchupOfKnownSport(title, description)
+}
+
+/** [matchupOf] when [isSportListing] has already been checked by the caller. */
+internal fun matchupOfKnownSport(title: String, description: String?): String? {
+    if (description.isNullOrBlank()) return null
     if (NOT_LIVE.containsMatchIn(title) || NEXT_UP.containsMatchIn(title) || games(title).isNotEmpty()) return null
     val marked = description[0] == SUB_TITLE_MARK
     val sub = if (marked) description.substring(1).substringBefore('\n').replace(SPACES, " ").trim() else ""

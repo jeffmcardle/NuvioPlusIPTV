@@ -50,4 +50,11 @@ class MatchupTest {
         assertEquals("Baylor vs. Missouri", of("College Football", "CFP Quarterfinal at the Rose Bowl", "Baylor vs. Missouri."))
         assertNull(of("NFL Classics", "Bengals at Steelers"))
     }
+
+    @Test fun uppercaseSeparatorsAndDottedV() {
+        assertEquals("COWBOYS AT EAGLES", of("NFL Football", "COWBOYS AT EAGLES"))
+        assertEquals("Arsenal v. Chelsea", of("Premier League", "Arsenal v. Chelsea"))
+        assertEquals("Bears VERSUS Packers", of("NFL Football", "Bears VERSUS Packers"))
+        assertNull(of("FA Cup Final", "LIVE AT WEMBLEY"))
+    }
 }
