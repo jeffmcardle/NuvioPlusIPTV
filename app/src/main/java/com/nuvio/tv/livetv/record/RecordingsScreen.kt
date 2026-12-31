@@ -231,10 +231,10 @@ class RecordingsViewModel @Inject constructor(
         )
     }
     /** This TV's own and the ones on Dispatcharr servers. */
-    val schedules: StateFlow<List<RecordingSchedule>> = kotlinx.coroutines.flow.combine(scheduler.schedules, recorder.servers.bookings) { own, booked ->
+    val schedules: StateFlow<List<RecordingSchedule>> = kotlinx.coroutines.flow.combine(scheduler.schedules, recorder.servers.listedBookings) { own, booked ->
         if (booked.isEmpty()) own else (own + booked).sortedBy { it.startMs }
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), scheduler.schedules.value)
-    val series: StateFlow<List<SeriesRule>> = kotlinx.coroutines.flow.combine(scheduler.series, recorder.servers.rules) { own, rules -> own + rules }
+    val series: StateFlow<List<SeriesRule>> = kotlinx.coroutines.flow.combine(scheduler.series, recorder.servers.listedRules) { own, rules -> own + rules }
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), scheduler.series.value)
     fun cancel(s: RecordingSchedule) { if (s.onServer) LiveTvNotice.show(recorder.servers.cancel(s)) else scheduler.cancel(s.id) }
     fun stopSeries(r: SeriesRule) { if (r.onServer) LiveTvNotice.show(recorder.servers.removeSeries(r)) else scheduler.removeSeries(r.id) }

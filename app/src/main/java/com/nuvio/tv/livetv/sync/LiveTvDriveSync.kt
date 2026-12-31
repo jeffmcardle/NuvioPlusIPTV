@@ -1058,7 +1058,7 @@ class LiveTvDriveSync @Inject constructor(
         val SOURCE_LISTS = setOf("playlists", "epg_sources")
         /** How often lists and guides update: each TV kept its own until Dec 29. */
         val NEWLY_SHARED = setOf("playlist_refresh_hours", "epg_refresh_hours")
-        val OMITTED_BY_OLDER_APPS = setOf("lineupM3uUrl", "xtreamBackupHosts")
+        val OMITTED_BY_OLDER_APPS = setOf("lineupM3uUrl", "xtreamBackupHosts", "dispatcharrApiKey")
         val SET_ITEM_KEYS = setOf("locked_groups", "hidden_channels", "hidden_groups", "vod_hidden_categories", "favorite_groups", "own_order_lists", "hidden_playlists")
         val ITEM_KEYS = SET_ITEM_KEYS + setOf("favorites", "custom_groups", "channel_copies", "epg_overrides", "recording_watched", SportsFollowsSync.KEY)
         val PROFILE_SUFFIX = Regex("""_p\d+$""")

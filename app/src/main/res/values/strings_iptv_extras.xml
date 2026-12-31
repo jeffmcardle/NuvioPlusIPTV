@@ -1586,4 +1586,6 @@
 <string name="iptv_dispatcharr_series_none">Series saved on the server, but nothing in its guide matches \"%1$s\" yet</string>
 <string name="iptv_dispatcharr_no_guide">%1$s has no guide on the server, so it can\'t record a series there</string>
 <string name="iptv_dispatcharr_own_setting">Set on the server</string>
+<string name="iptv_settings_guide_over_stream">Guide over the picture</string>
+<string name="iptv_settings_guide_over_stream_hint">Left while watching shows a small time grid instead of the channel list.</string>
 </resources>

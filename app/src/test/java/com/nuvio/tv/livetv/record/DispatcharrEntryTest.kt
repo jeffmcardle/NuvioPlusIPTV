@@ -115,6 +115,13 @@ class DispatcharrEntryTest {
     }
 
     @Test
+    fun `server clock times with explicit timezone offsets are parsed directly`() {
+        val e = read(""","status":"stopped","started_at":"2026-12-30T12:05:00Z","ended_at":"2026-12-30T13:15:00+00:00","file_url":"/file/"""")
+        assertEquals(at("2026-12-30T12:05:00Z"), e.startedAtMs)
+        assertEquals(at("2026-12-30T13:15:00Z"), e.endedAtMs)
+    }
+
+    @Test
     fun `a server recording is never saved as one of this TV's`() {
         val rec = read(""","status":"completed","file_url":"/file/"""").shown()!!
         assertEquals("", rec.dir)

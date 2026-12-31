@@ -906,7 +906,7 @@ class LiveTvViewModel @Inject constructor(
      */
     data class StartOver(
         val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean, val resumeMs: Long?,
-        val watchedIn: String?, val fullscreen: Boolean,
+        val watchedIn: String?, val fullscreen: Boolean, val thenGroup: String? = null,
     )
     enum class StartOverAnswer { RESUME, BEGINNING, LIVE, CANCEL }
 
@@ -915,7 +915,7 @@ class LiveTvViewModel @Inject constructor(
     val startOver: StateFlow<StartOver?> = _startOver
 
     /** Asks, when [channel]'s show is recording on the server. False when there's nothing to ask. */
-    private fun offerStartOver(channel: LiveChannel, watchedIn: String?, fullscreen: Boolean): Boolean {
+    private fun offerStartOver(channel: LiveChannel, watchedIn: String?, fullscreen: Boolean, thenGroup: String?): Boolean {
         if (!canAskToLeave) return false
         val rec = serverRecordingOf(channel) ?: return false
         // Only just begun: live is the beginning.
@@ -924,7 +924,7 @@ class LiveTvViewModel @Inject constructor(
         val resumeMs = com.nuvio.tv.livetv.record.RecordingResume
             .load(recorder.appContext, com.nuvio.tv.livetv.record.RecordingResume.contentIdFor(rec.id))?.first
             ?.takeIf { it > showStartMs(rec) + RESUME_AFTER_MS }
-        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec), resumeMs, watchedIn, fullscreen)
+        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec), resumeMs, watchedIn, fullscreen, thenGroup)
         return true
     }
 
@@ -935,11 +935,15 @@ class LiveTvViewModel @Inject constructor(
         if (answer == StartOverAnswer.CANCEL) return false
         if (answer == StartOverAnswer.LIVE) {
             startPreview(asked.channel, asked.watchedIn, asked.fullscreen, null)
+            asked.thenGroup?.let(::selectGroup)
             return asked.fullscreen
         }
         val rec = recorder.openRecordings.value.firstOrNull { it.id == asked.recordingId }
         val resumeMs = asked.resumeMs.takeIf { answer == StartOverAnswer.RESUME }
-        if (rec != null && (if (resumeMs != null) playRecording(rec.id, fromStart = false, startAtMs = resumeMs) else watchServerRecording(rec))) return true
+        if (rec != null && (if (resumeMs != null) playRecording(rec.id, fromStart = false, startAtMs = resumeMs) else watchServerRecording(rec))) {
+            asked.thenGroup?.let(::selectGroup)
+            return true
+        }
         com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.mui_guide_replay_unavailable))
         return false
     }
@@ -948,12 +952,14 @@ class LiveTvViewModel @Inject constructor(
      * [watchedIn] is the group used for a selection outside the guide, such as Quick Channels.
      * [ask]: false when the app itself changes channel, which never waits for an answer.
      * [zapping]: on the way through the channels, so nothing is offered on each one.
+     * [thenGroup]: the group to switch to once it plays, so not if a question is answered with no.
      */
-    fun preview(channel: LiveChannel, watchedIn: String? = null, startFullscreen: Boolean = false, ask: Boolean = true, zapping: Boolean = false) {
-        if (ask && askToLeavePaused(channel.key) { preview(channel, watchedIn, startFullscreen, zapping = zapping) }) return
+    fun preview(channel: LiveChannel, watchedIn: String? = null, startFullscreen: Boolean = false, ask: Boolean = true, zapping: Boolean = false, thenGroup: String? = null) {
+        if (ask && askToLeavePaused(channel.key) { preview(channel, watchedIn, startFullscreen, zapping = zapping, thenGroup = thenGroup) }) return
         val wasOn = playback.playingChannel?.key == channel.key
-        if (ask && !zapping && !wasOn && offerStartOver(channel, watchedIn, startFullscreen)) return
+        if (ask && !zapping && !wasOn && offerStartOver(channel, watchedIn, startFullscreen, thenGroup)) return
         startPreview(channel, watchedIn, startFullscreen, null)
+        thenGroup?.let(::selectGroup)
     }
 
     /** Keep the guide position separate from the actual feed used for playback and history. */
@@ -976,6 +982,7 @@ class LiveTvViewModel @Inject constructor(
         session.backupReturn = origin
         cancelWaitingReplay()
         guideProbe?.stop()
+        _catchup.value?.takeIf { it.recordingId != null && _recordingEnded.value == null }?.let(::saveRecordingSpot)
         _recordingEnded.value = null
         _catchup.value = null
         // Another channel from a provider that's recording: the recording holds a connection.

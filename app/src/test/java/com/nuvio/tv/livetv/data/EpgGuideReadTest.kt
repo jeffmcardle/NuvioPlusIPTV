@@ -89,5 +89,8 @@ class EpgGuideReadTest {
         // These read the same columns their own way.
         assertEquals(listOf("Bengals at Steelers", "Reds at Cubs"), database.nowNext(begin + 1)["a"]?.map { it.matchup })
         assertEquals("Bengals at Steelers", database.currentProgramsAt(begin + 1, listOf("a"))["a"]?.matchup)
+        // Search reads skip matchup extraction without breaking title lookup.
+        assertEquals("NFL Football", database.titleMatches(begin, begin + 3 * hour, "football", listOf("a"))["a"]?.title)
+        assertEquals(listOf("NFL Football"), database.titleAirings(begin, begin + 3 * hour, "football", listOf("a"), 10).map { it.second.title })
     }
 }

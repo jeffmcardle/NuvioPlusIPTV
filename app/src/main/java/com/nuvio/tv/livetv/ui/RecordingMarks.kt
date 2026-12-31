@@ -2,10 +2,10 @@ package com.nuvio.tv.livetv.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.record.LiveTvRecording
@@ -39,7 +39,7 @@ internal fun recordingSpans(recordings: List<LiveTvRecording>, schedules: List<R
 /** [recordingSpans], kept up to date. Recording progress changes all the time; this only changes when a span does. */
 @Composable
 internal fun rememberRecordingSpans(viewModel: LiveTvViewModel): State<Map<String, List<RecordingSpan>>> {
-    val recordings by viewModel.recordings.collectAsState()
-    val schedules by viewModel.schedules.collectAsState()
+    val recordings by viewModel.recordings.collectAsStateWithLifecycle()
+    val schedules by viewModel.schedules.collectAsStateWithLifecycle()
     return remember(viewModel) { derivedStateOf { recordingSpans(recordings, schedules) } }
 }

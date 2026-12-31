@@ -361,6 +361,12 @@ internal fun MuiLiveTvScreen(
         full = true
     }
 
+    fun previewingRecordingOf(channel: LiveChannel): Boolean {
+        val playingKey = pb.channelKey ?: return false
+        return vm.catchup.value?.recordingId != null &&
+            com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(playingKey) == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(channel.key)
+    }
+
     fun goFull(channel: LiveChannel? = null) {
         if (channel != null) {
             // This channel, not a past show picked a moment ago that hasn't started yet.
@@ -668,7 +674,7 @@ internal fun MuiLiveTvScreen(
                     },
                     onGroupMenu = { groupMenu = it },
                     onChannelOk = { ch ->
-                        if (previewedBackupRow == ch.key) goFull()
+                        if (previewedBackupRow == ch.key || previewingRecordingOf(ch)) goFull()
                         else if (!settings.showPreview || settings.openFullscreenOnSelect || pb.playsLive(ch.key)) goFull(ch)
                         else vm.preview(ch)
                     },
@@ -676,7 +682,7 @@ internal fun MuiLiveTvScreen(
                     onWatch = { ch -> goFull(ch) },
                     // The guide follows Show preview / open full screen on select too, as the classic guide does.
                     onGuideOk = { ch ->
-                        if (previewedBackupRow == ch.key) goFull()
+                        if (previewedBackupRow == ch.key || previewingRecordingOf(ch)) goFull()
                         else if (!settings.showPreview || settings.openFullscreenOnSelect || pb.playsLive(ch.key)) goFull(ch)
                         else vm.previewGuideChannel(ch)
                     },
@@ -1740,19 +1746,21 @@ private fun previewTimesWidth(): androidx.compose.ui.unit.Dp {
 @Composable
 private fun GuidePictureFade(coat: PageCoat, hidden: Boolean) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // A new shape is a new picture: the one kept is painted for the values it was made with.
-    androidx.compose.runtime.key(hidden, rtl) {
-        Box(Modifier.fillMaxSize().pageCoatShape(coat) {
-            if (hidden) drawRect(Color.Black)
-            else {
+    val hiddenState = androidx.compose.runtime.rememberUpdatedState(hidden)
+    Box(Modifier.fillMaxSize()) {
+        // Keep the faded overlay warm across channel switches (no GPU layer teardown or spot reset).
+        androidx.compose.runtime.key(rtl) {
+            Box(Modifier.fillMaxSize().pageCoatShape(coat) {
                 val side = arrayOf(0f to Color.Black, 0.45f to Color.Transparent)
                 drawRect(
                     if (rtl) Brush.horizontalGradient(*side, startX = size.width, endX = 0f)
                     else Brush.horizontalGradient(*side)
                 )
                 drawRect(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black))
-            }
-        })
+            })
+        }
+        // Solid page-coat cover while hidden or switching channels, drawn without reallocating the fade layer.
+        Box(Modifier.fillMaxSize().pageCoatCover(coat) { hiddenState.value })
     }
 }
 

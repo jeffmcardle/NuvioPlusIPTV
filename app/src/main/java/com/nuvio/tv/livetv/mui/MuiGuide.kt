@@ -1219,11 +1219,12 @@ internal fun MuiGuide(
                     val roundGap = if (tight == null) 5.dp else 2.dp
                     Row(
                         Modifier.fillMaxWidth().height(rowH)
-                            .then(if (!startsOver) Modifier else Modifier.drawBehind {
+                            .then(if (!startsOver) Modifier else Modifier.guideSquiggle(
+                                height = roundGap * 2 + 2.dp,
+                                middle = { 0f },
                                 // Not with the first channel at the very top: nothing above it to part it from.
-                                val atTop = listState.firstVisibleItemIndex == row && listState.firstVisibleItemScrollOffset == 0
-                                if (!atTop) guideSquiggle(0f, (roundGap * 2 + 2.dp).toPx())
-                            })
+                                visible = { !(listState.firstVisibleItemIndex == row && listState.firstVisibleItemScrollOffset == 0) },
+                            ))
                             .padding(top = if (startsOver) roundGap else 0.dp, bottom = if (endsRound) roundGap else 0.dp)
                     ) {
                         if (settings.browseByChannelName) {
@@ -1433,7 +1434,7 @@ internal fun MuiGuide(
             }
             }
             }
-            // The white line for now: one line over all rows (and their cells), drawn from the scroll position.
+            // The cobalt line for now: one line over all rows (and their cells), drawn from the scroll position.
             if (settings.showNowLine) Canvas(Modifier.fillMaxSize()) {
                 val x = nameWPx + (now - windowStart) / 60_000f * ppmPx - hScroll.value
                 if (x >= nameWPx && x <= size.width) {
@@ -1587,7 +1588,7 @@ internal fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvS
         val logoH = LocalGuideTightRows.current?.let { minOf(LOGO_ONLY_H, it.row - GUIDE_ROW_INSET * 2) } ?: LOGO_ONLY_H
         val x = guideLogoOffset(
             tile = nameW - GUIDE_NAME_GAP, logo = logoH * LOGO_ONLY_WIDE,
-            before = if (s.showChannelNumbers) 48.dp else 8.dp,
+            before = if (s.showChannelNumbers) 64.dp else 8.dp,
             after = 10.dp + (if (s.showGuideFavoriteBadge && favorite) 22.dp else 0.dp) +
                 (if (s.showGuideCatchupBadge && ch.catchup != null) 22.dp else 0.dp) +
                 (if (s.showQualityBadges && quality != null) QUALITY_SLOT + 6.dp else 0.dp),
@@ -2296,34 +2297,15 @@ private fun GuideInfoPanel(
     val hid = remember(settings.guideInfoHidden) { BarPart.parse(settings.guideInfoHidden) }
     val ch = selected?.first
     val p = selected?.second
-    val poster: String? = if (details && BarPart.POSTER !in hid) {
-        val found by androidx.compose.runtime.produceState<String?>(null, ch?.key, p?.startMs to p?.title, settings.showPosters, vm.matchFixes.collectAsState().value) {
-            value = null
-            if (ch == null || !settings.showPosters) return@produceState
-            if (com.nuvio.tv.livetv.data.LiveTvPosterResolver.isChannelFiller(ch, p)) {
-                delay(lookupDelay); com.nuvio.tv.RemoteMotion.awaitIdle(); value = vm.channelPoster(ch, p); return@produceState
-            }
-            if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
-            delay(lookupDelay)
-            // Your poster service's poster; the guide's own image only if it has none (never for a game: its card
-            // or the channel's logo stands there).
-            value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() && !com.nuvio.tv.livetv.data.LiveTvPosterResolver.isSports(ch, p) }
-        }
-        found
-    } else null
     Row(
         Modifier.fillMaxWidth().height(guidePanelHeight(small, preview)),
         horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
     ) {
-        if (details) Box(Modifier.weight(1f).fillMaxHeight()) {
-        Row(
-            Modifier.fillMaxSize().padding(vertical = 4.dp),
+        if (details) Row(
+            Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
         ) {
             if (BarPart.POSTER !in hid) {
-                // A game: its card in the design picked in Sports settings, in the poster's place.
-                val game = if (!settings.showPosters) null
-                else com.nuvio.tv.livetv.home.rememberGameOn(ch?.key, p) { shown -> if (ch != null) vm.details(ch.key, shown) else shown }
                 // ---- poster (2:3), or the channel's logo, nearly as wide as the box
                 val logoH = if (small) 46.dp else if (preview) 140.dp else 83.dp
                 Box(
@@ -2331,10 +2313,25 @@ private fun GuideInfoPanel(
                         .muiGlass(RoundedCornerShape(12.dp), strength = MuiGlass.CHANNEL),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val shown = poster
+                    val matchFixes by vm.matchFixes.collectAsState()
+                    val poster by androidx.compose.runtime.produceState<String?>(null, ch?.key, p?.startMs, p?.title, settings.showPosters, matchFixes) {
+                        value = null
+                        if (ch == null || !settings.showPosters) return@produceState
+                        if (com.nuvio.tv.livetv.data.LiveTvPosterResolver.isChannelFiller(ch, p)) {
+                            delay(lookupDelay); com.nuvio.tv.RemoteMotion.awaitIdle(); value = vm.channelPoster(ch, p); return@produceState
+                        }
+                        if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
+                        delay(lookupDelay)
+                        // Your poster service's poster; the guide's own image only if it has none (never for a game: its card
+                        // or the channel's logo stands there).
+                        value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() && !com.nuvio.tv.livetv.data.LiveTvPosterResolver.isSports(ch, p) }
+                    }
+                    // A game: its card in the design picked in Sports settings, in the poster's place.
+                    val game = if (!settings.showPosters) null
+                    else com.nuvio.tv.livetv.home.rememberGameOn(ch?.key, p) { shown -> if (ch != null) vm.details(ch.key, shown) else shown }
                     if (game != null) com.nuvio.tv.livetv.home.GamePosterCard(game, Modifier.fillMaxSize(), aired = p != null && p.stopMs <= now)
-                    else if (!shown.isNullOrBlank()) {
-                        com.nuvio.tv.livetv.ui.LivePosterImage(shown, Modifier.fillMaxSize()) {
+                    else if (!poster.isNullOrBlank()) {
+                        com.nuvio.tv.livetv.ui.LivePosterImage(poster!!, Modifier.fillMaxSize()) {
                             if (ch != null) MuiLogo(ch.logo, logoH, wide = INFO_LOGO_WIDE, name = ch.name)
                         }
                     } else if (ch != null) MuiLogo(ch.logo, logoH, wide = INFO_LOGO_WIDE, name = ch.name)
@@ -2436,7 +2433,6 @@ private fun GuideInfoPanel(
                     if (live && GuideInfoPart.PROGRESS !in hid) MuiProgress(p.progress(now), Modifier.width(300.dp).padding(top = 2.dp), height = 4.dp, color = Color.White)
                 }
             }
-        }
         } else Spacer(Modifier.weight(1f))
         // The picture shows here, from the corner of the screen ([guidePictureHeight]).
         if (preview) Spacer(Modifier.width(previewRoom))

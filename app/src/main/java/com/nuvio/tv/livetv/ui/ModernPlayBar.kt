@@ -67,6 +67,22 @@ import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.modern.ModernPrefs
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+private val PANEL_CARD_SHAPE = RoundedCornerShape(18.dp)
+private val PANEL_POSTER_SHAPE = RoundedCornerShape(10.dp)
+private val PANEL_CARD_SHEEN = Brush.linearGradient(
+    0f to Color.White.copy(alpha = 0.20f),
+    0.35f to Color.White.copy(alpha = 0.06f),
+    0.65f to Color.White.copy(alpha = 0.02f),
+    1f to Color(0xFF0047AB).copy(alpha = 0.30f),
+)
+private val PANEL_CARD_BORDER = Brush.linearGradient(
+    0f to Color.White.copy(alpha = 0.55f),
+    0.4f to Color.White.copy(alpha = 0.08f),
+    0.7f to Color.White.copy(alpha = 0.06f),
+    1f to Color.White.copy(alpha = 0.30f),
+)
+private val PANEL_BLUE = Color(0xFF5286E0)
+
 /*
  * The Modern Interface's play bar (mockups 4, 4b, 4c and 24). Same data, same remote keys and the
  * same buttons as the classic bar (LiveTvPlayerPanel), drawn in the new look:
@@ -243,30 +259,17 @@ internal fun ModernPlayBar(
 
     // Panel style: an info card and an Up next card over the picture, the buttons floating under them.
     if (!fade) {
-        val cardShape = RoundedCornerShape(18.dp)
         // Liquid glass: a near-solid base so tickers don't fight the text, a slanted sheen with a
         // blue cast in the far corner, and an edge that catches the light at two opposite corners.
-        val card = Modifier.clip(cardShape)
+        val card = Modifier.clip(PANEL_CARD_SHAPE)
             .background(glass.copy(alpha = glass.alpha.coerceAtLeast(0.90f)))
-            .background(Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.20f),
-                0.35f to Color.White.copy(alpha = 0.06f),
-                0.65f to Color.White.copy(alpha = 0.02f),
-                1f to Color(0xFF0047AB).copy(alpha = 0.30f),
-            ))
-            .border(1.dp, Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.55f),
-                0.4f to Color.White.copy(alpha = 0.08f),
-                0.7f to Color.White.copy(alpha = 0.06f),
-                1f to Color.White.copy(alpha = 0.30f),
-            ), cardShape)
-        val blue = Color(0xFF5286E0)
+            .background(PANEL_CARD_SHEEN)
+            .border(1.dp, PANEL_CARD_BORDER, PANEL_CARD_SHAPE)
         Column(modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.weight(1f).fillMaxHeight().then(card).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (posterShown) {
-                        val shape = RoundedCornerShape(10.dp)
-                        Box(Modifier.size(82.dp, 123.dp).background(colors.BackgroundCard, shape).clip(shape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(82.dp, 123.dp).background(colors.BackgroundCard, PANEL_POSTER_SHAPE).clip(PANEL_POSTER_SHAPE), contentAlignment = Alignment.Center) {
                             if (game != null) com.nuvio.tv.livetv.sports.SportsPosterCard(game, Modifier.fillMaxSize())
                             else LivePosterImage(poster!!, Modifier.fillMaxSize()) {
                                 ChannelLogo(channel.logo, backup = channel.logoBackup, size = 34.dp)
@@ -277,7 +280,7 @@ internal fun ModernPlayBar(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (showChannel) LiveText(
                                 (if (showNumber) "${channel.number}  " else "") + channel.name,
-                                size = 12.sp, weight = FontWeight.Bold, color = blue, maxLines = 1, modifier = Modifier.weight(1f)
+                                size = 12.sp, weight = FontWeight.Bold, color = PANEL_BLUE, maxLines = 1, modifier = Modifier.weight(1f)
                             ) else Spacer(Modifier.weight(1f))
                             Tags()
                             if (showClock) {
@@ -303,7 +306,7 @@ internal fun ModernPlayBar(
                 if (showNext) Column(Modifier.width(210.dp).fillMaxHeight().then(card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     LiveText(
                         (stringResource(R.string.mpb_up_next) + (nextTime?.let { " · " + it.substringBefore(" –") } ?: "")).uppercase(),
-                        size = 10.sp, weight = FontWeight.Bold, color = blue, maxLines = 1
+                        size = 10.sp, weight = FontWeight.Bold, color = PANEL_BLUE, maxLines = 1
                     )
                     LiveText(nextTitle.orEmpty(), size = 16.sp, weight = FontWeight.Bold, color = colors.TextPrimary, maxLines = 3)
                 }

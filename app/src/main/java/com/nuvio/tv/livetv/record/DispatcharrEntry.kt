@@ -91,8 +91,10 @@ internal data class DispatcharrEntry(
             val id = o.optInt("id").takeIf { it > 0 } ?: return null
             val props = o.optJSONObject("custom_properties") ?: JSONObject()
             val program = props.optJSONObject("program") ?: JSONObject()
-            val clock = props.text("started_at")?.let { serverZone(it, start, stop, zone) }
-            val started = clock?.second ?: start
+            val startedText = props.text("started_at")
+            val startedInstant = instant(startedText)
+            val clock = if (startedInstant == null) startedText?.let { serverZone(it, start, stop, zone) } else null
+            val started = startedInstant ?: clock?.second ?: start
             val sub = program.text("sub_title")
             val about = program.text("description") ?: props.text("description")
             val season = program.optInt("season")
@@ -108,7 +110,7 @@ internal data class DispatcharrEntry(
                 programStopMs = instant(program.text("end_time")) ?: 0L,
                 startedAtMs = started,
                 endedAtMs = props.text("ended_at")?.let { text ->
-                    (if (clock != null) serverTime(text, clock.first) else serverZone(text, start, stop + LATE_END_MS, zone)?.second)
+                    (instant(text) ?: if (clock != null) serverTime(text, clock.first) else serverZone(text, start, stop + LATE_END_MS, zone)?.second)
                         ?.takeIf { it in started..(stop + LATE_END_MS) }
                 },
                 sizeBytes = if (props.has("bytes_written")) props.optLong("bytes_written") else -1L,

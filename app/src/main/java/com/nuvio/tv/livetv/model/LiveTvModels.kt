@@ -123,8 +123,8 @@ data class PlaylistSource(
     val xtreamBackupHosts: List<String>? = null,
     /** Import live channels and listings for Sports Hub, but omit them from normal Live TV. */
     val sportsOnly: Boolean = false,
-    /** Dispatcharr (Xtream login): the API key its recordings are listed and played with. A login: never reported. */
-    val dispatcharrApiKey: String = ""
+    /** Dispatcharr (Xtream login): the API key its recordings are listed and played with. A login: never reported. Null = never set here (older apps leave it out), empty = cleared. */
+    val dispatcharrApiKey: String? = null
 ) {
     /** The user agent requests for this playlist go out with ("" = the app default). */
     val effectiveUserAgent: String get() = userAgent.ifBlank { fallbackUserAgent }

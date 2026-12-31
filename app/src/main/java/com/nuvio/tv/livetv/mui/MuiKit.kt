@@ -412,6 +412,23 @@ internal fun Modifier.pageCoatShape(coat: PageCoat, shape: DrawScope.() -> Unit)
 }
 
 /**
+ * Covers a box completely with the page's own background at this spot whenever [visible] is true,
+ * keeping its measured position warm across toggles with no offscreen layer churn.
+ */
+@Composable
+internal fun Modifier.pageCoatCover(coat: PageCoat, visible: () -> Boolean): Modifier {
+    var spot by remember(coat) { mutableStateOf<Pair<Offset, Size>?>(null) }
+    return onGloballyPositioned { spot = coat.spotOf(it) }.drawWithCache {
+        val (at, whole) = spot ?: (Offset.Zero to size)
+        val paint = coat.painter(whole)
+        onDrawBehind {
+            if (!visible()) return@onDrawBehind
+            clipRect { translate(-at.x, -at.y) { paint(false) } }
+        }
+    }
+}
+
+/**
  * Whatever runs off the left, right or bottom edge of a page-sized box fades into the page's background: strips of that
  * background, painted once and laid over the edges (no layer around the whole page).
  */

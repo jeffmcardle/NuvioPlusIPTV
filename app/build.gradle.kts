@@ -483,9 +483,11 @@ androidComponents {
         if (!isPlaystore) variant.applicationId.set(if (testBuild) "com.nuvio.livetv.test" else "com.nuvio.livetv.fork")
     }
     // Live TV fork: the ABI split is shared by every build type, so fast switches off the APKs it doesn't need here.
+    // Override with -PfastAbi=arm64-v8a (or x86_64) when testing on another device.
     onVariants(selector().withBuildType("fast")) { variant ->
+        val fastAbi = (findProperty("fastAbi") as String?)?.takeIf { it.isNotBlank() } ?: "armeabi-v7a"
         variant.outputs.forEach { output ->
-            output.enabled.set(output.filters.any { it.identifier == "armeabi-v7a" })
+            output.enabled.set(output.filters.any { it.identifier == fastAbi })
         }
     }
     // Only the full flavor ships the in-app updater.

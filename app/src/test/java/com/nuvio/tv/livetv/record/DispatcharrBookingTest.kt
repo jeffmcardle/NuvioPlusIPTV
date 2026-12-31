@@ -12,6 +12,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -70,6 +71,7 @@ class DispatcharrBookingTest {
     private val settings = MutableStateFlow(LiveTvSettings())
     private val channel = LiveChannel(key = "p|wlex", sourceId = "p", sourceName = "", name = "WLEX", tvgId = "18", tvgName = null,
         logo = null, groupId = "g", group = "Locals", number = 18, url = "${web.url("/")}live/user/pass/83.ts")
+    private val channels = MutableStateFlow(listOf(channel))
     private val playlists = MutableStateFlow(emptyList<PlaylistSource>())
     private val servers: DispatcharrRecordings
 
@@ -85,7 +87,7 @@ class DispatcharrBookingTest {
         every { prefs.settings } returns settings
         coEvery { prefs.currentSettings() } answers { settings.value }
         val repository = mockk<LiveTvRepository>(relaxed = true)
-        every { repository.channels } returns MutableStateFlow(listOf(channel))
+        every { repository.channels } returns channels
         coEvery { repository.recordingProgramDetails(any(), any()) } returns null
         servers = DispatcharrRecordings(context, prefs, repository)
         until { servers.handles(channel) }
@@ -174,6 +176,19 @@ class DispatcharrBookingTest {
         until { servers.ruleFor(channel.key, "Today") == null }
     }
 
+    @Test fun `two playlists on one server both show a booking and its rule, but lists have them once`() = runBlocking {
+        val second = channel.copy(key = "q|wlex", sourceId = "q")
+        channels.value = listOf(channel, second)
+        playlists.value = playlists.value + playlists.value.single().copy(id = "q", name = "Kids")
+        until { servers.handles(second) }
+        notice { servers.add(channel, show) }
+        // Nothing polls without an app on screen: this is what reads the server for each playlist.
+        for (c in listOf(channel, second)) notice { servers.addSeries(c, show, newOnly = false, guideTagsNew = true) }
+        until { listOf(channel, second).all { servers.bookingFor(it.key, start)?.seriesId != null && servers.ruleFor(it.key, "Today") != null } }
+        val booking = servers.listedBookings.first().single()
+        assertEquals(servers.listedRules.first().single().id, booking.seriesId)
+    }
+
     @Test fun `with two recordings on one channel the show on now is the one that counts`() {
         val now = System.currentTimeMillis()
         fun recording(id: Int, title: String, from: Long, to: Long, pad: Long) = JSONObject().put("id", id).put("channel", 83)
@@ -219,5 +234,9 @@ class DispatcharrBookingTest {
         assertEquals("p" to 9, dispatcharrIdParts(dispatcharrId("p", 9)))
         assertEquals("a:b" to 9, dispatcharrIdParts(dispatcharrId("a:b", 9)))
         assertNull(dispatcharrIdParts("s123"))
+        // Same guide id and title on two different channels must keep distinct rule ids.
+        val r1 = DispatcharrRule("tvg", "Today", exact = true, newOnly = false, channelId = 10, sourceId = 1)
+        val r2 = DispatcharrRule("tvg", "Today", exact = true, newOnly = false, channelId = 20, sourceId = 1)
+        assertTrue(r1.id("p") != r2.id("p"))
     }
 }

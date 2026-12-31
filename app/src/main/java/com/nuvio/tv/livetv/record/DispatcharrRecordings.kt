@@ -24,7 +24,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +50,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -91,11 +96,15 @@ class DispatcharrRecordings @Inject constructor(
     }
 
     @Volatile private var servers: Map<String, Server> = emptyMap()
+    private val hasServers = MutableStateFlow(false)
     private val entries = MutableStateFlow<Map<String, List<DispatcharrEntry>>>(emptyMap())
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val onScreen = MutableStateFlow(false)
     /** Servers whose last read failed, so a server that's off is reported once. */
     private val failing = HashSet<String>()
+    /** Last raw JSON read per server, so unchanged idle polls don't re-parse or churn flows. */
+    private val lastRecordingsBody = ConcurrentHashMap<String, String>()
+    private val lastRulesBody = ConcurrentHashMap<String, String>()
 
     private val ruleEntries = MutableStateFlow<Map<String, List<DispatcharrRule>>>(emptyMap())
     /** How far the guide on this TV is moved from the server's own times, by playlist. */
@@ -122,7 +131,7 @@ class DispatcharrRecordings @Inject constructor(
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Shows booked on the servers that haven't started, soonest first. */
+    /** Shows booked on the servers that haven't started, soonest first: once for each playlist on a server, so all their channels show it. */
     val bookings: StateFlow<List<RecordingSchedule>> = combine(entries, ruleEntries, channelsById, guideOffsets) { all, rules, channels, offsets ->
         all.flatMap { (source, list) ->
             list.filter { it.scheduled }.mapNotNull { e ->
@@ -131,24 +140,43 @@ class DispatcharrRecordings @Inject constructor(
         }.sortedBy { it.startMs }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** The servers' series rules. */
+    /** [bookings] for a list: one shared by several playlists on the same server is there once. */
+    val listedBookings: Flow<List<RecordingSchedule>> = bookings.map { all ->
+        all.sortedBy { it.channel.sourceId }.distinctBy { b ->
+            val (source, id) = dispatcharrIdParts(b.id) ?: return@distinctBy b.id
+            (servers[source]?.base ?: source) to id
+        }.sortedBy { it.startMs }
+    }
+
+    /** The servers' series rules, once for each playlist on a server. */
     val rules: StateFlow<List<SeriesRule>> = combine(ruleEntries, channelsById) { all, channels ->
         all.flatMap { (source, list) -> list.map { it.toSeries(source, it.channelId?.let { id -> channels[source]?.get(id) }) } }.distinctBy { it.id }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** [rules] for a list, as [listedBookings]: the same playlist's copy is kept in both, so a rule finds its bookings. */
+    val listedRules: Flow<List<SeriesRule>> = rules.map { all ->
+        all.sortedBy { it.channel.sourceId }.distinctBy { r ->
+            val source = r.channel.sourceId
+            (servers[source]?.base ?: source) to dispatcharrRuleKey(r.id, source)
+        }
+    }
+
     init {
         watchAppOnScreen()
         scope.launch {
-            prefs.playlists.map { list -> list.filter { it.enabled && it.isXtream && it.dispatcharrApiKey.isNotBlank() } }
-                .map { list -> list.map { Server(it.id, it.name, it.xtreamBase(), it.dispatcharrApiKey) } }
+            prefs.playlists.map { list -> list.filter { it.enabled && it.isXtream && !it.dispatcharrApiKey.isNullOrBlank() } }
+                .map { list -> list.map { Server(it.id, it.name, it.xtreamBase(), it.dispatcharrApiKey.orEmpty()) } }
                 .distinctUntilChanged { a, b -> a.size == b.size && a.zip(b).all { (x, y) -> x.playlistId == y.playlistId && x.same(y) } }
                 .collect { now ->
                     val before = servers
                     servers = now.associateBy { it.playlistId }
+                    hasServers.value = servers.isNotEmpty()
                     loaded.complete(Unit)
                     val kept = servers.filter { (id, s) -> s.same(before[id]) }.keys
                     entries.update { all -> all.filterKeys { it in kept } }
                     ruleEntries.update { all -> all.filterKeys { it in kept } }
+                    lastRecordingsBody.keys.retainAll(kept)
+                    lastRulesBody.keys.retainAll(kept)
                     synchronized(failing) { failing.retainAll(kept) }
                     refresh()
                 }
@@ -156,7 +184,10 @@ class DispatcharrRecordings @Inject constructor(
         scope.launch {
             while (true) {
                 onScreen.first { it }
-                servers.values.forEach { read(it) }
+                hasServers.first { it }
+                val current = servers.values.toList()
+                if (current.size <= 1) current.forEach { read(it) }
+                else coroutineScope { current.map { s -> async { read(s) } }.awaitAll() }
                 withTimeoutOrNull(nextWaitMs()) { wake.receive() }
             }
         }
@@ -355,6 +386,7 @@ class DispatcharrRecordings @Inject constructor(
             val query = (server.base + SERIES).toHttpUrl().newBuilder().addQueryParameter("tvg_id", old.tvgId).addQueryParameter("title", old.title)
                 .apply { old.sourceId?.let { addQueryParameter("epg_source_id", it.toString()) } }.build().encodedQuery
             call(server, "$SERIES?$query", "DELETE")
+            lastRulesBody.remove(server.playlistId)
             ruleEntries.update { all -> all + (server.playlistId to all[server.playlistId].orEmpty() - old) }
             text(R.string.iptv_guide_stopped_recording_series, rule.title)
         }
@@ -373,8 +405,10 @@ class DispatcharrRecordings @Inject constructor(
 
     private fun text(id: Int, vararg args: Any): String = context.inAppLanguage().getString(id, *args)
 
-    private fun changeEntries(server: Server, change: (List<DispatcharrEntry>) -> List<DispatcharrEntry>) =
+    private fun changeEntries(server: Server, invalidateRaw: Boolean = true, change: (List<DispatcharrEntry>) -> List<DispatcharrEntry>) {
+        if (invalidateRaw) lastRecordingsBody.remove(server.playlistId)
         entries.update { all -> all + (server.playlistId to change(all[server.playlistId].orEmpty())) }
+    }
 
     /** Asks a server to change something, then reads it again. The text [action] ends with is shown. */
     private fun attempt(title: String, action: suspend () -> String?) {
@@ -391,17 +425,32 @@ class DispatcharrRecordings @Inject constructor(
     }
 
     private fun readRules(server: Server) {
-        val list = DispatcharrRule.parseList(call(server, SERIES))
-        if (servers[server.playlistId] === server) ruleEntries.update { it + (server.playlistId to list) }
+        val body = call(server, SERIES)
+        if (servers[server.playlistId] !== server) return
+        if (body == lastRulesBody[server.playlistId]) return
+        val list = DispatcharrRule.parseList(body)
+        if (servers[server.playlistId] === server) {
+            lastRulesBody[server.playlistId] = body
+            ruleEntries.update { it + (server.playlistId to list) }
+        }
     }
 
     private fun read(server: Server) {
         val now = System.currentTimeMillis()
-        val result = runCatching { DispatcharrEntry.parseList(call(server, RECORDINGS), now) }
+        val result = runCatching {
+            val body = call(server, RECORDINGS)
+            val existing = entries.value[server.playlistId]
+            val unchangedIdle = existing != null && body == lastRecordingsBody[server.playlistId] &&
+                existing.none { it.recording || it.processing || (it.scheduled && it.stopMs <= now) }
+            if (unchangedIdle) null else body to DispatcharrEntry.parseList(body, now)
+        }
         if (servers[server.playlistId] !== server) return
-        result.onSuccess {
+        result.onSuccess { parsed ->
             synchronized(failing) { failing.remove(server.playlistId) }
-            changeEntries(server) { _ -> it }
+            if (parsed != null) {
+                lastRecordingsBody[server.playlistId] = parsed.first
+                changeEntries(server, invalidateRaw = false) { _ -> parsed.second }
+            }
             // Rules only add names and the Series tab: without them the recordings still show.
             runCatching { readRules(server) }
         }.onFailure { failure ->

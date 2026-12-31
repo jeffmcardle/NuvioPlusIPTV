@@ -75,6 +75,23 @@ class BackupSyncCompatibilityTest {
         assertEquals(SyncPart.LOGINS, SyncParts.partOf("playlists"))
     }
 
+    @Test fun `a Dispatcharr key survives an older app but stays cleared once removed`() {
+        val drive = LiveTvDriveSync(RuntimeEnvironment.getApplication(), mockk(), mockk())
+        fun setup(key: String?): JSONObject {
+            val row = JSONObject().put("id", "account").put("xtreamServer", "https://provider.example")
+                .put("xtreamUsername", "test").put("xtreamPassword", "fixture")
+            key?.let { row.put("dispatcharrApiKey", it) }
+            return JSONObject().put("playlists", entry(org.json.JSONArray().put(row).toString()))
+        }
+        fun merged(base: JSONObject?, local: JSONObject, remote: JSONObject) =
+            org.json.JSONArray(drive.merge(base, local, remote, false, emptySet()).getJSONObject("playlists").getString("v"))
+                .getJSONObject(0).getString("dispatcharrApiKey")
+        val saved = setup("key")
+        for (base in listOf(null, saved)) assertEquals("key", merged(base, saved, setup(null)))
+        assertEquals("", merged(saved, setup(""), saved))
+        assertEquals("", merged(saved, saved, setup("")))
+    }
+
     @Test fun `TV reads existing Mobile backup envelopes without accepting unknown native file versions`() {
         val data = JSONObject().put("backup_source_order", entry("provider-b,provider-a"))
         val mobile = JSONObject().put("format", 1).put("savedAt", 42L).put("device", "Phone").put("data", data)
