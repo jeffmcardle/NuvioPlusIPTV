@@ -503,8 +503,10 @@ internal fun MuiChannelOptions(
                     add(MuiItem(stringResource(R.string.mui_add_to_multiview), icon = Icons.Filled.GridView) {
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(menuContext, channel.key); onClose()
                     })
+                    // Records what's on now, also when the menu was opened from another show: its name says so.
+                    val onNow = vm.currentProgram(channel.key, nowMs)?.title?.takeIf { !com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(it) }
                     val onServer = vm.recordsOnServer(channel)
-                    add(MuiItem(stringResource(if (onServer && vm.isRecordingNow(channel)) R.string.livetv_backups_stop_recording else R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
+                    add(MuiItem(stringResource(if (onServer && vm.isRecordingNow(channel)) R.string.livetv_backups_stop_recording else R.string.mui_record), hint = onNow, icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
                     if (onServer && vm.recorder.activeFor(channel.key) == null) {
                         add(MuiItem(stringResource(R.string.iptv_record_on_this_tv), icon = Icons.Filled.FiberManualRecord) { vm.recordOnThisTv(channel, null); onClose() })
                     }
