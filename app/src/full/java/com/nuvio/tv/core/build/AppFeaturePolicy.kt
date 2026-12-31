@@ -2,7 +2,8 @@ package com.nuvio.tv.core.build
 
 object AppFeaturePolicy {
     val pluginsEnabled: Boolean = true
-    val inAppUpdatesEnabled: Boolean = true
+    // Off in this fork: the updater offers homelessbrian's releases, which can't install over our builds (other ID and key).
+    val inAppUpdatesEnabled: Boolean = false
     val inAppTrailerPlaybackEnabled: Boolean = true
     val youTubeTrailerPlaybackEnabled: Boolean = true
     val externalTrailerPlaybackEnabled: Boolean = true
