@@ -141,6 +141,9 @@ private const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
 /** A show this new isn't offered from its beginning when you pick the channel. */
 private const val START_OVER_AFTER_MS = 60_000L
 
+/** Resume is offered once you've watched this far past the show's start in its recording. */
+private const val RESUME_AFTER_MS = 30_000L
+
 /** A server recording's "from the beginning" starts this long before the show's listed start. */
 private const val SHOW_LEAD_MS = 10_000L
 
@@ -896,11 +899,15 @@ class LiveTvViewModel @Inject constructor(
         try { go() } finally { leaving = false }
     }
 
-    /** The channel just picked has its show recording on the server: [title], and whether it has it [whole]. */
-    data class StartOver(val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean)
+    /**
+     * The channel just picked has its show recording on the server: [title], whether it has it [whole],
+     * and where you left off in it ([resumeMs], null when you haven't watched any).
+     */
+    data class StartOver(val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean, val resumeMs: Long? = null)
+    enum class StartOverAnswer { RESUME, BEGINNING, LIVE }
 
     private val _startOver = MutableStateFlow<StartOver?>(null)
-    /** "Start from the beginning, or watch live?", asked over the channel, which is already playing live. */
+    /** "Resume, start from the beginning, or watch live?", asked over the channel, which is already playing live. */
     val startOver: StateFlow<StartOver?> = _startOver
 
     private fun offerStartOver(channel: LiveChannel) {
@@ -908,16 +915,21 @@ class LiveTvViewModel @Inject constructor(
         val rec = serverRecordingOf(channel) ?: return
         // Only just begun: live is the beginning.
         if (System.currentTimeMillis() - maxOf(rec.programStartMs, rec.startedAtMs) < START_OVER_AFTER_MS) return
-        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec))
+        // Barely started is as good as the beginning.
+        val resumeMs = com.nuvio.tv.livetv.record.RecordingResume
+            .load(recorder.appContext, com.nuvio.tv.livetv.record.RecordingResume.contentIdFor(rec.id))?.first
+            ?.takeIf { it > showStartMs(rec) + RESUME_AFTER_MS }
+        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec), resumeMs)
     }
 
-    /** The answer. True when it now plays from the beginning; otherwise live just carries on. */
-    fun answerStartOver(fromStart: Boolean): Boolean {
+    /** The answer. True when the recording now plays; otherwise live just carries on. */
+    fun answerStartOver(answer: StartOverAnswer): Boolean {
         val asked = _startOver.value ?: return false
         _startOver.value = null
-        if (!fromStart) return false
+        if (answer == StartOverAnswer.LIVE) return false
         val rec = recorder.openRecordings.value.firstOrNull { it.id == asked.recordingId }
-        if (rec != null && watchServerRecording(rec)) return true
+        val resumeMs = asked.resumeMs.takeIf { answer == StartOverAnswer.RESUME }
+        if (rec != null && (if (resumeMs != null) playRecording(rec.id, fromStart = false, startAtMs = resumeMs) else watchServerRecording(rec))) return true
         com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.mui_guide_replay_unavailable))
         return false
     }
@@ -1289,7 +1301,10 @@ class LiveTvViewModel @Inject constructor(
         // Still opening: the player isn't at this recording's spot yet.
         if (playback.savedRecordingId != id || playback.recordingOpening) return
         val p = playback.player ?: return
-        val dur = p.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: (s.program.stopMs - s.program.startMs)
+        // Still being recorded: its end so far isn't the show's end, so being near it doesn't count as watched.
+        val growing = recorder.allRecordings.value.any { it.id == id && it.isRecording }
+        val dur = if (growing) 0L
+            else p.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0 } ?: (s.program.stopMs - s.program.startMs)
         com.nuvio.tv.livetv.record.RecordingResume.save(
             recorder.appContext, com.nuvio.tv.livetv.record.RecordingResume.contentIdFor(id), p.currentPosition.coerceAtLeast(0), dur
         )
@@ -1541,9 +1556,12 @@ class LiveTvViewModel @Inject constructor(
     private fun hasShowStart(rec: com.nuvio.tv.livetv.record.LiveTvRecording): Boolean =
         rec.programStartMs > 0L && rec.startedAtMs <= rec.programStartMs + 60_000L
 
-    /** From the show's own start, a little early, past the extra time recorded before it. */
+    /** The show's own start in the recording, a little early, past the extra time recorded before it. */
+    private fun showStartMs(rec: com.nuvio.tv.livetv.record.LiveTvRecording): Long =
+        (rec.programStartMs - rec.startedAtMs - SHOW_LEAD_MS).coerceAtLeast(0L)
+
     private fun watchServerRecording(rec: com.nuvio.tv.livetv.record.LiveTvRecording): Boolean =
-        playRecording(rec.id, fromStart = true, startAtMs = (rec.programStartMs - rec.startedAtMs - SHOW_LEAD_MS).coerceAtLeast(0L))
+        playRecording(rec.id, fromStart = true, startAtMs = showStartMs(rec))
 
     /** What "from the beginning" means here: the whole show (catch-up), or from where the recording began. */
     @StringRes

@@ -122,32 +122,37 @@ internal fun MuiConfirmDialog(
 @Composable
 internal fun MuiLeavePausedDialog(onKeep: () -> Unit, onLeave: () -> Unit) = MuiPickedChannelDialog(
     title = stringResource(R.string.leave_paused_title), text = stringResource(R.string.leave_paused_text),
-    first = stringResource(R.string.leave_paused_keep), onFirst = onKeep,
-    second = stringResource(R.string.leave_paused_change), onSecond = onLeave, onBack = onKeep,
-)
-
-/** Asked when you pick a channel whose show is being recorded. Back watches live. [whole]: the recording has the show's start. */
-@Composable
-internal fun MuiStartOverDialog(show: String, whole: Boolean, onStart: () -> Unit, onLive: () -> Unit) = MuiPickedChannelDialog(
-    title = show, text = stringResource(R.string.iptv_start_over_text),
-    first = stringResource(if (whole) R.string.iptv_start_over_beginning else R.string.iptv_start_over_recording), onFirst = onStart,
-    second = stringResource(R.string.iptv_start_over_live), onSecond = onLive, onBack = onLive,
+    answers = listOf(stringResource(R.string.leave_paused_keep) to onKeep, stringResource(R.string.leave_paused_change) to onLeave),
+    onBack = onKeep,
 )
 
 /**
- * A question with two answers, asked as a channel is picked; the highlight starts on [first]. OK only
- * counts once it's pressed in here: the press that picked the channel, or a held button, must not
+ * Asked when you pick a channel whose show is being recorded. Back watches live. [whole]: the recording
+ * has the show's start. [onResume]: carries on where you left off, offered first; null when you haven't watched any.
+ */
+@Composable
+internal fun MuiStartOverDialog(show: String, whole: Boolean, onResume: (() -> Unit)?, onStart: () -> Unit, onLive: () -> Unit) = MuiPickedChannelDialog(
+    title = show, text = stringResource(R.string.iptv_start_over_text),
+    answers = listOfNotNull(
+        onResume?.let { stringResource(R.string.detail_btn_resume) to it },
+        stringResource(if (whole) R.string.iptv_start_over_beginning else R.string.iptv_start_over_recording) to onStart,
+        stringResource(R.string.iptv_start_over_live) to onLive,
+    ),
+    onBack = onLive,
+)
+
+/**
+ * A question asked as a channel is picked, with its [answers] in a row; the highlight starts on the first.
+ * OK only counts once it's pressed in here: the press that picked the channel, or a held button, must not
  * answer the question.
  */
 @Composable
-private fun MuiPickedChannelDialog(
-    title: String, text: String, first: String, onFirst: () -> Unit, second: String, onSecond: () -> Unit, onBack: () -> Unit,
-) {
+private fun MuiPickedChannelDialog(title: String, text: String, answers: List<Pair<String, () -> Unit>>, onBack: () -> Unit) {
     val start = remember { FocusRequester() }
     val pressed = remember { booleanArrayOf(false) }
     LaunchedEffect(Unit) { muiTakeFocus(start) }
     MuiDialogFrame(
-        title = title, subtitle = text, onClose = onBack,
+        title = title, subtitle = text, onClose = onBack, width = if (answers.size > 2) 680.dp else 520.dp,
         modifier = Modifier.onPreviewKeyEvent { e ->
             if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) pressed[0] = true
@@ -155,8 +160,9 @@ private fun MuiPickedChannelDialog(
         },
     ) {
         MuiDialogButtons {
-            MuiPill(first, selected = false, requester = start, onClick = onFirst)
-            MuiPill(second, selected = false, onClick = onSecond)
+            answers.forEachIndexed { i, (label, onPick) ->
+                MuiPill(label, selected = false, requester = if (i == 0) start else null, onClick = onPick)
+            }
         }
     }
 }

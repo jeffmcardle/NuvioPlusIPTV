@@ -834,7 +834,7 @@ internal fun MuiLiveTvScreen(
         val leavePaused by vm.leavePaused.collectAsStateWithLifecycle()
         DisposableEffect(vm) {
             vm.canAskToLeave = true
-            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false); vm.answerStartOver(false) }
+            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false); vm.answerStartOver(LiveTvViewModel.StartOverAnswer.LIVE) }
         }
         if (leavePaused != null) MuiLeavePausedDialog(
             onKeep = { vm.answerLeavePaused(false) },
@@ -845,8 +845,11 @@ internal fun MuiLiveTvScreen(
         startOver?.let { asked ->
             MuiStartOverDialog(
                 asked.title, asked.whole,
-                onStart = { if (vm.answerStartOver(true)) enterFullscreen() },
-                onLive = { vm.answerStartOver(false) },
+                onResume = if (asked.resumeMs == null) null else {
+                    { if (vm.answerStartOver(LiveTvViewModel.StartOverAnswer.RESUME)) enterFullscreen() }
+                },
+                onStart = { if (vm.answerStartOver(LiveTvViewModel.StartOverAnswer.BEGINNING)) enterFullscreen() },
+                onLive = { vm.answerStartOver(LiveTvViewModel.StartOverAnswer.LIVE) },
             )
         }
         // A channel number being typed on the remote.
