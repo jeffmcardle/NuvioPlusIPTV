@@ -131,14 +131,14 @@ internal fun MuiLeavePausedDialog(onKeep: () -> Unit, onLeave: () -> Unit) = Mui
  * has the show's start. [onResume]: carries on where you left off, offered first; null when you haven't watched any.
  */
 @Composable
-internal fun MuiStartOverDialog(show: String, whole: Boolean, onResume: (() -> Unit)?, onStart: () -> Unit, onLive: () -> Unit) = MuiPickedChannelDialog(
+internal fun MuiStartOverDialog(show: String, whole: Boolean, onResume: (() -> Unit)?, onStart: () -> Unit, onLive: () -> Unit, onCancel: () -> Unit) = MuiPickedChannelDialog(
     title = show, text = stringResource(R.string.iptv_start_over_text),
     answers = listOfNotNull(
         onResume?.let { stringResource(R.string.detail_btn_resume) to it },
         stringResource(if (whole) R.string.iptv_start_over_beginning else R.string.iptv_start_over_recording) to onStart,
         stringResource(R.string.iptv_start_over_live) to onLive,
     ),
-    onBack = onLive,
+    onBack = onCancel,
 )
 
 /**

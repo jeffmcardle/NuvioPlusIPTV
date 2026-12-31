@@ -366,8 +366,19 @@ internal fun MuiLiveTvScreen(
             // This channel, not a past show picked a moment ago that hasn't started yet.
             vm.cancelWaitingReplay()
             if (!pb.playsLive(channel.key)) vm.preview(channel, startFullscreen = true)
+            // Asking "resume or live?" first: the answer decides what goes full screen.
+            if (vm.startOver.value != null) return
         }
         if (channel != null || vm.playback.playingChannel != null || pb.channelKey != null || vm.replayWaiting) enterFullscreen()
+    }
+
+    // A recording in the preview: the full screen player isn't there to keep its spot and notice its end.
+    val previewingRecording = !full && vm.catchup.collectAsStateWithLifecycle().value?.recordingId != null
+    LaunchedEffect(previewingRecording) {
+        while (previewingRecording) {
+            vm.followCatchup()
+            kotlinx.coroutines.delay(500)
+        }
     }
 
     LaunchedEffect(settings.showPreview, full) {
@@ -395,7 +406,10 @@ internal fun MuiLiveTvScreen(
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
         full = false
         val recordingReturn = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
-        if (recordingReturn != null || vm.catchup.value?.recordingId != null) {
+        // A recording backed out to the guide carries on in the preview, like live. It stops when Back
+        // goes to another page, on Stop, at its end, or with no preview to show it.
+        if (recordingReturn != null || (vm.catchup.value?.recordingId != null &&
+                (stop || !settings.showPreview || vm.recordingEnded.value != null))) {
             vm.stopRecordingPlayback()
             if (recordingReturn != null) onReturnTo(recordingReturn)
         }
@@ -731,7 +745,7 @@ internal fun MuiLiveTvScreen(
                         onOpenGuide = {
                             com.nuvio.tv.livetv.record.RecordingLaunch.clearReturn()
                             com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
-                            if (vm.catchup.value?.recordingId != null) vm.stopRecordingPlayback()
+                            if (vm.catchup.value?.recordingId != null && !settings.showPreview) vm.stopRecordingPlayback()
                             full = false; tab = 1
                         },
                         onFindInNuvio = {
@@ -834,13 +848,13 @@ internal fun MuiLiveTvScreen(
         val leavePaused by vm.leavePaused.collectAsStateWithLifecycle()
         DisposableEffect(vm) {
             vm.canAskToLeave = true
-            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false); vm.answerStartOver(LiveTvViewModel.StartOverAnswer.LIVE) }
+            onDispose { vm.canAskToLeave = false; vm.answerLeavePaused(false); vm.answerStartOver(LiveTvViewModel.StartOverAnswer.CANCEL) }
         }
         if (leavePaused != null) MuiLeavePausedDialog(
             onKeep = { vm.answerLeavePaused(false) },
             onLeave = { vm.answerLeavePaused(true) },
         )
-        // The channel just picked is having its show recorded on the server; it plays live behind the question.
+        // The channel just picked is having its show recorded on the server; asked before it plays.
         val startOver by vm.startOver.collectAsStateWithLifecycle()
         startOver?.let { asked ->
             MuiStartOverDialog(
@@ -849,7 +863,8 @@ internal fun MuiLiveTvScreen(
                     { if (vm.answerStartOver(LiveTvViewModel.StartOverAnswer.RESUME)) enterFullscreen() }
                 },
                 onStart = { if (vm.answerStartOver(LiveTvViewModel.StartOverAnswer.BEGINNING)) enterFullscreen() },
-                onLive = { vm.answerStartOver(LiveTvViewModel.StartOverAnswer.LIVE) },
+                onLive = { if (vm.answerStartOver(LiveTvViewModel.StartOverAnswer.LIVE)) enterFullscreen() },
+                onCancel = { vm.answerStartOver(LiveTvViewModel.StartOverAnswer.CANCEL) },
             )
         }
         // A channel number being typed on the remote.

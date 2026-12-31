@@ -901,32 +901,42 @@ class LiveTvViewModel @Inject constructor(
 
     /**
      * The channel just picked has its show recording on the server: [title], whether it has it [whole],
-     * and where you left off in it ([resumeMs], null when you haven't watched any).
+     * and where you left off in it ([resumeMs], null when you haven't watched any). Nothing changes
+     * channel until it's answered: [watchedIn] and [fullscreen] are what live was picked with.
      */
-    data class StartOver(val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean, val resumeMs: Long? = null)
-    enum class StartOverAnswer { RESUME, BEGINNING, LIVE }
+    data class StartOver(
+        val channel: LiveChannel, val recordingId: String, val title: String, val whole: Boolean, val resumeMs: Long?,
+        val watchedIn: String?, val fullscreen: Boolean,
+    )
+    enum class StartOverAnswer { RESUME, BEGINNING, LIVE, CANCEL }
 
     private val _startOver = MutableStateFlow<StartOver?>(null)
-    /** "Resume, start from the beginning, or watch live?", asked over the channel, which is already playing live. */
+    /** "Resume, start from the beginning, or watch live?", asked before the picked channel plays. */
     val startOver: StateFlow<StartOver?> = _startOver
 
-    private fun offerStartOver(channel: LiveChannel) {
-        if (!canAskToLeave) return
-        val rec = serverRecordingOf(channel) ?: return
+    /** Asks, when [channel]'s show is recording on the server. False when there's nothing to ask. */
+    private fun offerStartOver(channel: LiveChannel, watchedIn: String?, fullscreen: Boolean): Boolean {
+        if (!canAskToLeave) return false
+        val rec = serverRecordingOf(channel) ?: return false
         // Only just begun: live is the beginning.
-        if (System.currentTimeMillis() - maxOf(rec.programStartMs, rec.startedAtMs) < START_OVER_AFTER_MS) return
+        if (System.currentTimeMillis() - maxOf(rec.programStartMs, rec.startedAtMs) < START_OVER_AFTER_MS) return false
         // Barely started is as good as the beginning.
         val resumeMs = com.nuvio.tv.livetv.record.RecordingResume
             .load(recorder.appContext, com.nuvio.tv.livetv.record.RecordingResume.contentIdFor(rec.id))?.first
             ?.takeIf { it > showStartMs(rec) + RESUME_AFTER_MS }
-        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec), resumeMs)
+        _startOver.value = StartOver(channel, rec.id, rec.title, hasShowStart(rec), resumeMs, watchedIn, fullscreen)
+        return true
     }
 
-    /** The answer. True when the recording now plays; otherwise live just carries on. */
+    /** The answer. True when what now plays should be shown full screen. */
     fun answerStartOver(answer: StartOverAnswer): Boolean {
         val asked = _startOver.value ?: return false
         _startOver.value = null
-        if (answer == StartOverAnswer.LIVE) return false
+        if (answer == StartOverAnswer.CANCEL) return false
+        if (answer == StartOverAnswer.LIVE) {
+            startPreview(asked.channel, asked.watchedIn, asked.fullscreen, null)
+            return asked.fullscreen
+        }
         val rec = recorder.openRecordings.value.firstOrNull { it.id == asked.recordingId }
         val resumeMs = asked.resumeMs.takeIf { answer == StartOverAnswer.RESUME }
         if (rec != null && (if (resumeMs != null) playRecording(rec.id, fromStart = false, startAtMs = resumeMs) else watchServerRecording(rec))) return true
@@ -942,8 +952,8 @@ class LiveTvViewModel @Inject constructor(
     fun preview(channel: LiveChannel, watchedIn: String? = null, startFullscreen: Boolean = false, ask: Boolean = true, zapping: Boolean = false) {
         if (ask && askToLeavePaused(channel.key) { preview(channel, watchedIn, startFullscreen, zapping = zapping) }) return
         val wasOn = playback.playingChannel?.key == channel.key
+        if (ask && !zapping && !wasOn && offerStartOver(channel, watchedIn, startFullscreen)) return
         startPreview(channel, watchedIn, startFullscreen, null)
-        if (ask && !zapping && !wasOn) offerStartOver(channel)
     }
 
     /** Keep the guide position separate from the actual feed used for playback and history. */
@@ -966,6 +976,7 @@ class LiveTvViewModel @Inject constructor(
         session.backupReturn = origin
         cancelWaitingReplay()
         guideProbe?.stop()
+        _recordingEnded.value = null
         _catchup.value = null
         // Another channel from a provider that's recording: the recording holds a connection.
         recorder.recordings.value.firstOrNull {
